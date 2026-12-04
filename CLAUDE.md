@@ -18,6 +18,20 @@ Prototype: **required** interactive cost model + **required** route optimisation
 1. **Prototype first:** `Prototype/` holds an executable Python script that covers every task in the brief and meets our own requirements. Correctness and completeness come before polish.
 2. **Better version later:** an interactive front end, probably with JavaScript sliders, built on top of the working prototype's logic.
 
+## Prototype layout
+```
+Prototype/
+  main.py                  entry point: python3 main.py (run from Prototype/)
+  src/params.py            loads parameters, tags each one CST or ASSUMPTION
+  src/                     model code (cost model, routing/simulation, ...)
+  data/cst/                CST data pack + handbook (read-only); parameters.csv = values taken from it
+  data/assumptions.csv     our own assumptions, one row each with a source
+  data/public/             raw public data (OSM, BFS)
+  outputs/                 generated results (git-ignored)
+  tests/                   python3 -m unittest discover tests
+```
+Parameter CSVs use the columns `name,value,unit,source,note`. A name may live in only one of the two files, and every row needs a source; `load_params()` rejects anything else. Python 3.9 (system), standard library only so far.
+
 ## Hard rules (these apply to all code and outputs)
 - **Every figure is per pallet.** Report cost/time outputs as CHF/pallet and min/pallet.
 - **CST data and our own assumptions are kept separate**, in code, data files and the UI. Each value carries its source: `CST` (data pack / handbook) or `ASSUMPTION` (with a short reason or public source such as OSM or BFS). Never mix the two silently or hard-code a number without a label.
@@ -26,6 +40,5 @@ Prototype: **required** interactive cost model + **required** route optimisation
 
 ## Status / open decisions
 - Scenario (city, hub location, product groups, customers): **not yet chosen**.
-- CST data pack and case handbook: **not yet in the repo**. When added, put them under `data/cst/` and treat them as read-only.
-- Stack: the prototype is in Python; the later version will be JavaScript. Libraries (e.g. OR-Tools or SimPy) are not chosen yet. Add run and test commands here once they exist.
-- Team, roles, deadline: to fill in.
+- CST data pack and case handbook: **not yet in the repo**. When added, put them under `Prototype/data/cst/` and treat them as read-only.
+- Stack: the prototype is in Python; the later version will be JavaScript. Libraries (e.g. OR-Tools or SimPy) are not chosen yet.- Team, roles, deadline: to fill in.
