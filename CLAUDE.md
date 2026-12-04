@@ -14,6 +14,10 @@ Design the last mile from a CST urban distribution hub so the whole chain (conso
 
 Prototype: **required** interactive cost model + **required** route optimisation (OR-Tools / OpenRouteService) *or* operations simulation (SimPy). **Bonus:** digital twin (e.g. Streamlit) with scenarios such as a demand peak or a funicular breakdown.
 
+## Approach
+1. **Prototype first:** `Prototype/` holds an executable Python script that covers every task in the brief and meets our own requirements. Correctness and completeness come before polish.
+2. **Better version later:** an interactive front end, probably with JavaScript sliders, built on top of the working prototype's logic.
+
 ## Hard rules (these apply to all code and outputs)
 - **Every figure is per pallet.** Report cost/time outputs as CHF/pallet and min/pallet.
 - **CST data and our own assumptions are kept separate**, in code, data files and the UI. Each value carries its source: `CST` (data pack / handbook) or `ASSUMPTION` (with a short reason or public source such as OSM or BFS). Never mix the two silently or hard-code a number without a label.
@@ -23,5 +27,5 @@ Prototype: **required** interactive cost model + **required** route optimisation
 ## Status / open decisions
 - Scenario (city, hub location, product groups, customers): **not yet chosen**.
 - CST data pack and case handbook: **not yet in the repo**. When added, put them under `data/cst/` and treat them as read-only.
-- Stack: not decided. The brief points to Python (cost model, OR-Tools or SimPy, Streamlit). Record the choice here once made, with run and test commands.
+- Stack: the prototype is in Python; the later version will be JavaScript. Libraries (e.g. OR-Tools or SimPy) are not chosen yet. Add run and test commands here once they exist.
 - Team, roles, deadline: to fill in.
