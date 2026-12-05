@@ -1,0 +1,331 @@
+"""Cost per pallet (EUP): direct road truck vs. the CST chain.
+
+Python port of the Engine tab of the team sheet "CST vs Road TCO Model"
+(base column D). The sheet is the reference: tests/test_costmodel.py checks
+this code against the numbers shown in the sheet's Dashboard and Sensitivity tabs.
+
+All figures are CHF per Euro-pallet (EUP) delivered, excl. VAT, full cost.
+Both chains start at the consolidation hub. Every input comes from
+data/cst/parameters.csv (CST) or data/assumptions.csv (ASSUMPTION); nothing
+is hard-coded here. Odd values raise InputError with a readable message, so a
+front end can show it instead of crashing.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Mapping, Optional
+
+from .vehicles import E_CARGO_BIKE, Vehicle
+
+
+class InputError(ValueError):
+    """An input is missing or makes the model meaningless (division by zero etc.)."""
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """Non-numeric choices (team decisions in the sheet's Inputs tab)."""
+    road_vehicle: str = "Truck 18 t, diesel"
+    lm_vehicle: str = "Delivery van 3.5 t, electric"
+    hub_location: str = "Inner city"  # "Inner city" or "City edge"
+
+
+REQUIRED_PARAMS = (
+    "operating_days_per_year", "congestion_surcharge", "fuel_surcharge_diesel",
+    "offhours_surcharge_share", "chilled_vehicle_surcharge", "unload_min_per_1000kg",
+    "handling_cost_chf_per_step", "rent_consolidation_hub", "rent_dist_hub_city_edge",
+    "rent_dist_hub_inner_city", "rent_cold_storage_min", "staff_cost_chf_h",
+    "eup_per_container", "funicular_capacity_containers_day", "funicular_speed_kmh",
+    "funicular_distance_km", "road_main_distance_km", "electricity_price_chf_kwh",
+    "offhours_deadline_h", "hgv_night_ban_end_h",
+    "daily_volume_per_shipper", "shippers_bundled", "address_overlap_share", "drop_size_eup",
+    "service_area_km2", "route_constant_k", "stop_distance_override_km",
+    "share_groceries_ambient", "share_groceries_chilled", "share_gastronomy", "share_electronics",
+    "weight_kg_groceries_ambient", "weight_kg_groceries_chilled", "weight_kg_gastronomy",
+    "weight_kg_electronics", "chilled_handling_surcharge", "unload_container_factor",
+    "handling_steps_road", "handling_steps_cst_consolidation", "handling_steps_cst_distribution",
+    "handling_min_per_step", "hub_m2_per_eup_day", "hub_min_area_m2", "hub_distance_city_edge_km",
+    "hub_distance_inner_city_km", "hub_supervision_h_per_day", "hub_fixed_equipment_chf_y",
+    "charging_chf_per_vehicle_y", "main_haul_price_chf_eup", "induction_min",
+    "container_transfer_min", "dwell_min", "vehicle_utilisation", "fixed_time_per_stop_min",
+    "waiting_min_per_stop", "loading_fixed_min", "loading_per_eup_min", "max_shift_h",
+    "road_access_speed_kmh", "road_edge_to_centre_km", "road_tour_start_h", "road_bundle_shippers",
+    "lm_start_h", "ebike_own_cost_chf_h", "switch_congestion", "switch_fuel", "switch_offhours",
+    "switch_chilled", "service_surcharge_chf_per_shipment", "capacity_rounding_step_eup",
+    "cooling_kwh_per_m2_y", "cooling_at_consolidation_hub", "cooling_at_distribution_hub",
+)
+
+
+@dataclass
+class Result:
+    # headline, CHF per EUP
+    road_cost: float
+    cst_cost: float
+    cst_cost_excl_main_haul: float
+    m_max: float  # maximum main-haul price at which CST still matches road
+    saving: float  # + = CST cheaper
+    saving_pct: float
+    verdict: str
+    road_breakdown: Dict[str, float]
+    cst_breakdown: Dict[str, float]
+    # volumes and fleet
+    total_eup_per_day: float
+    stops_per_day_cst: float
+    road_tours_per_day: float
+    lm_tours_per_day: float
+    road_vehicles: float
+    lm_vehicles: float
+    road_utilisation: float
+    lm_utilisation: float
+    # time, hours
+    road_lead_time_h: float
+    cst_lead_time_h: float
+    road_last_drop_clock_h: float
+    cst_last_drop_clock_h: float
+    hub_staff_hours_per_day: float
+    # money per day / year
+    road_cost_per_day: float
+    cst_cost_per_day: float
+    annual_saving: float
+    checks: Dict[str, str] = field(default_factory=dict)
+    warnings: List[str] = field(default_factory=list)
+    # inputs the routing step needs
+    lm_capacity_eup: float = 0.0
+    avg_weight_kg: float = 0.0
+
+
+def _floor_to(x: float, step: float) -> float:
+    return math.floor(x / step + 1e-9) * step
+
+
+def _round_half_up(x: float) -> float:
+    return math.floor(x + 0.5)
+
+
+def _ceil(x: float) -> float:
+    return math.ceil(x - 1e-9)
+
+
+def _check_inputs(P: Mapping[str, float], vehicles: Mapping[str, Vehicle], sc: Scenario) -> List[str]:
+    missing = [n for n in REQUIRED_PARAMS if n not in P]
+    if missing:
+        raise InputError(f"missing parameters: {missing}")
+    problems = []
+
+    def need(cond: bool, msg: str) -> None:
+        if not cond:
+            problems.append(msg)
+
+    need(P["daily_volume_per_shipper"] > 0, "daily_volume_per_shipper must be > 0")
+    need(P["shippers_bundled"] >= 1, "shippers_bundled must be >= 1")
+    need(0 <= P["address_overlap_share"] <= 1, "address_overlap_share must be between 0 and 1")
+    need(P["drop_size_eup"] > 0, "drop_size_eup must be > 0")
+    need(P["service_area_km2"] > 0, "service_area_km2 must be > 0")
+    need(P["route_constant_k"] >= 0, "route_constant_k must be >= 0")
+    need(0 < P["vehicle_utilisation"] <= 1, "vehicle_utilisation must be in (0, 1]")
+    need(P["capacity_rounding_step_eup"] > 0, "capacity_rounding_step_eup must be > 0")
+    need(P["operating_days_per_year"] > 0, "operating_days_per_year must be > 0")
+    need(P["eup_per_container"] > 0, "eup_per_container must be > 0")
+    need(P["max_shift_h"] > 0, "max_shift_h must be > 0")
+    need(P["road_access_speed_kmh"] > 0, "road_access_speed_kmh must be > 0")
+    need(P["funicular_speed_kmh"] > 0, "funicular_speed_kmh must be > 0")
+    need(sum(P[n] * P[w] for n, w in (("share_groceries_ambient", "weight_kg_groceries_ambient"),
+                                      ("share_groceries_chilled", "weight_kg_groceries_chilled"),
+                                      ("share_gastronomy", "weight_kg_gastronomy"),
+                                      ("share_electronics", "weight_kg_electronics"))) > 0,
+         "average weight per EUP must be > 0")
+    need(0 <= P["share_groceries_chilled"] <= 1, "share_groceries_chilled must be between 0 and 1")
+    need(sc.hub_location in ("Inner city", "City edge"), "hub_location must be 'Inner city' or 'City edge'")
+    for label, name in (("road", sc.road_vehicle), ("last-mile", sc.lm_vehicle)):
+        v = vehicles.get(name)
+        need(v is not None, f"unknown {label} vehicle {name!r}")
+        if v is not None:
+            need(v.city_kmh > 0, f"{name}: city speed must be > 0")
+    if problems:
+        raise InputError("; ".join(problems))
+    return []
+
+
+def evaluate(params: Mapping[str, float], vehicles: Mapping[str, Vehicle],
+             scenario: Scenario = Scenario(), overrides: Optional[Mapping[str, float]] = None) -> Result:
+    """Cost per EUP for the road benchmark and the CST chain.
+
+    `params` maps parameter name to value (see REQUIRED_PARAMS). `overrides`
+    replaces single values for one run, like the sheet's sensitivity columns.
+    """
+    P = dict(params)
+    P.update(overrides or {})
+    _check_inputs(P, vehicles, scenario)
+    g = P.__getitem__
+    warnings: List[str] = []
+
+    # ---- demand and density
+    V, N, ovl, d = g("daily_volume_per_shipper"), g("shippers_bundled"), g("address_overlap_share"), g("drop_size_eup")
+    area, k, dovr = g("service_area_km2"), g("route_constant_k"), g("stop_distance_override_km")
+    days = g("operating_days_per_year")
+    total_eup = V * N
+    stops_cst = N * (V / d) * (1 - ovl * (N - 1) / N)
+    drop_cst = total_eup / stops_cst
+    bundled_road = g("road_bundle_shippers") == 1
+    drop_road = drop_cst if bundled_road else d
+    road_net_stops = stops_cst if bundled_road else V / d
+    dstop_cst = dovr if dovr > 0 else k * math.sqrt(area / stops_cst)
+    dstop_road = dovr if dovr > 0 else k * math.sqrt(area / road_net_stops)
+
+    shares = (g("share_groceries_ambient"), g("share_groceries_chilled"), g("share_gastronomy"), g("share_electronics"))
+    weights = (g("weight_kg_groceries_ambient"), g("weight_kg_groceries_chilled"),
+               g("weight_kg_gastronomy"), g("weight_kg_electronics"))
+    avg_weight = sum(s * w for s, w in zip(shares, weights))
+    chilled = g("share_groceries_chilled")
+    if abs(sum(shares) - 1) > 1e-6:
+        warnings.append(f"product shares sum to {sum(shares):.3f}, not 1")
+
+    step = g("capacity_rounding_step_eup")
+    u = g("vehicle_utilisation")
+    handling = g("handling_cost_chf_per_step")
+    staff = g("staff_cost_chf_h")
+    fixed_stop_h = (g("fixed_time_per_stop_min") + g("waiting_min_per_stop")) / 60
+    unload_h_per_eup = avg_weight / 1000 * g("unload_min_per_1000kg") / 60
+    load_h = lambda eup: (g("loading_fixed_min") + eup * g("loading_per_eup_min")) / 60
+    chilled_handling = 1 + g("chilled_handling_surcharge") * chilled
+
+    def capacity(v: Vehicle) -> float:
+        q = min(v.floor_eup, _floor_to(v.payload_t * 1000 / avg_weight, step))
+        if q <= 0:
+            raise InputError(f"{v.name} cannot carry one EUP at this weight per pallet")
+        return q
+
+    def stops_per_tour(q: float, drop: float) -> float:
+        return max(1.0, min(math.floor(q / drop + 1e-9), _round_half_up(q * u / drop)))
+
+    # ---- road benchmark (system A)
+    rv = vehicles[scenario.road_vehicle]
+    q_road = capacity(rv)
+    n_road = stops_per_tour(q_road, drop_road)
+    eup_road = min(n_road * drop_road, q_road)
+    tours_road = _ceil(total_eup / eup_road)
+    main_km, acc_km = g("road_main_distance_km"), g("road_edge_to_centre_km")
+    km_road = 2 * main_km + 2 * acc_km + (n_road - 1) * dstop_road
+    in_area_h = (n_road - 1) * dstop_road / rv.city_kmh + n_road * fixed_stop_h + eup_road * unload_h_per_eup
+    h_road = 2 * main_km / g("road_access_speed_kmh") + 2 * acc_km / rv.city_kmh + in_area_h + load_h(eup_road)
+    base_road = km_road * rv.variable_chf_km + h_road * rv.fixed_chf_h
+    pct_road = (g("congestion_surcharge") * g("switch_congestion") * rv.congestion
+                + g("fuel_surcharge_diesel") * g("switch_fuel") * rv.diesel)
+    deadline = g("offhours_deadline_h")
+    pre7_road = max(0.0, min(h_road, deadline - g("road_tour_start_h")))
+    veh_road = _ceil(tours_road * h_road / g("max_shift_h"))
+    off_road = (g("switch_offhours") * g("offhours_surcharge_share") * rv.fixed_chf_h * pre7_road
+                * min(1.0, veh_road / tours_road))
+    chilled_road = g("switch_chilled") * g("chilled_vehicle_surcharge") * chilled * base_road
+    tour_cost_road = base_road * (1 + pct_road) + off_road + chilled_road
+    transport_road = tour_cost_road / eup_road
+    service_road = g("service_surcharge_chf_per_shipment") / drop_road
+    handling_road = g("handling_steps_road") * handling * chilled_handling
+
+    rent_cons, cold = g("rent_consolidation_hub"), g("rent_cold_storage_min")
+    kwh_chf = g("cooling_kwh_per_m2_y") * g("electricity_price_chf_kwh")
+    cons_space = (g("hub_m2_per_eup_day") * (rent_cons * (1 - chilled) + max(rent_cons, cold) * chilled) / days
+                  + g("cooling_at_consolidation_hub") * g("hub_m2_per_eup_day") * chilled * kwh_chf / days)
+    road_cost = transport_road + service_road + handling_road + cons_space
+
+    # ---- CST chain (system B)
+    edge = scenario.hub_location == "City edge"
+    hub_rent = g("rent_dist_hub_city_edge") if edge else g("rent_dist_hub_inner_city")
+    hub_km = g("hub_distance_city_edge_km") if edge else g("hub_distance_inner_city_km")
+    hub_area = max(g("hub_min_area_m2"), g("hub_m2_per_eup_day") * total_eup)
+    cst_a_handling = g("handling_steps_cst_consolidation") * handling * chilled_handling
+    main_haul = g("main_haul_price_chf_eup")
+    cst_unload = g("unload_container_factor") * handling * chilled_handling / g("eup_per_container")
+    cst_load_lm = g("handling_steps_cst_distribution") * handling * chilled_handling
+    hub_space = hub_area * (hub_rent * (1 - chilled) + max(hub_rent, cold) * chilled) / (total_eup * days)
+    hub_cooling = g("cooling_at_distribution_hub") * hub_area * chilled * kwh_chf / (total_eup * days)
+
+    lv = vehicles[scenario.lm_vehicle]
+    is_bike = lv.name == E_CARGO_BIKE
+    lm_chf_h = staff + g("ebike_own_cost_chf_h") if is_bike else lv.fixed_chf_h
+    q_lm = capacity(lv)
+    n_lm = stops_per_tour(q_lm, drop_cst)
+    eup_lm = min(n_lm * drop_cst, q_lm)
+    tours_lm = _ceil(total_eup / eup_lm)
+    km_lm = 2 * hub_km + (n_lm - 1) * dstop_cst
+    lm_in_area_h = (n_lm - 1) * dstop_cst / lv.city_kmh + n_lm * fixed_stop_h + eup_lm * unload_h_per_eup
+    h_lm = 2 * hub_km / lv.city_kmh + lm_in_area_h + load_h(eup_lm)
+    base_lm = km_lm * lv.variable_chf_km + h_lm * lm_chf_h
+    pct_lm = (g("congestion_surcharge") * g("switch_congestion") * lv.congestion
+              + g("fuel_surcharge_diesel") * g("switch_fuel") * lv.diesel)
+    lm_start = max(g("lm_start_h"), g("hgv_night_ban_end_h")) if lv.hgv else g("lm_start_h")
+    pre7_lm = max(0.0, min(h_lm, deadline - lm_start))
+    veh_lm = _ceil(tours_lm * h_lm / g("max_shift_h"))
+    off_lm = (g("switch_offhours") * g("offhours_surcharge_share") * lm_chf_h * pre7_lm
+              * min(1.0, veh_lm / tours_lm))
+    chilled_lm = g("switch_chilled") * g("chilled_vehicle_surcharge") * chilled * base_lm
+    tour_cost_lm = base_lm * (1 + pct_lm) + off_lm + chilled_lm
+    last_mile = tour_cost_lm / eup_lm
+    hub_fixed_ops = (g("hub_supervision_h_per_day") * staff + g("hub_fixed_equipment_chf_y") / days) / total_eup
+    charging = (1 if lv.electric else 0) * veh_lm * g("charging_chf_per_vehicle_y") / (total_eup * days)
+
+    cst_excl_m = (cst_a_handling + cons_space + cst_unload + cst_load_lm + hub_space + hub_cooling
+                  + hub_fixed_ops + last_mile + charging)
+    cst_cost = cst_excl_m + main_haul
+    m_max = road_cost - cst_excl_m
+    saving = road_cost - cst_cost
+    verdict = "CST cheaper" if saving > 0.005 else "Road cheaper" if saving < -0.005 else "Equal"
+
+    # ---- lead time and feasibility
+    funicular_h = g("funicular_distance_km") / g("funicular_speed_kmh")
+    road_transport_h = main_km / g("road_access_speed_kmh") + acc_km / rv.city_kmh
+    road_lead = load_h(eup_road) + road_transport_h + 0.5 * in_area_h
+    road_last = g("road_tour_start_h") + load_h(eup_road) + road_transport_h + in_area_h
+    cst_lead = (g("handling_min_per_step") / 60 + g("induction_min") / 60 + funicular_h
+                + g("container_transfer_min") / 60 + g("dwell_min") / 60 + load_h(eup_lm)
+                + hub_km / lv.city_kmh + 0.5 * ((n_lm - 1) * dstop_cst / lv.city_kmh
+                                                + n_lm * fixed_stop_h + eup_lm * unload_h_per_eup))
+    cst_last = lm_start + load_h(eup_lm) + hub_km / lv.city_kmh + (n_lm - 1) * dstop_cst / lv.city_kmh \
+        + n_lm * fixed_stop_h + eup_lm * unload_h_per_eup
+    checks = {
+        "road tour fits one shift": "OK" if h_road <= g("max_shift_h") else "Tour longer than shift",
+        "road start vs HGV night ban": ("Violates 22:00-05:00 ban"
+                                        if rv.hgv and g("road_tour_start_h") < g("hgv_night_ban_end_h") else "OK"),
+        "last-mile vehicle vs night ban": ("HGV start moved to 05:00"
+                                           if lv.hgv and g("lm_start_h") < g("hgv_night_ban_end_h") else "OK"),
+        "CST meets pre-07:00 window": "OK" if cst_last <= deadline else "Misses 07:00",
+        "road meets pre-07:00 window": "OK" if road_last <= deadline else "Misses 07:00",
+        "funicular capacity": ("OK" if total_eup / g("eup_per_container") <= g("funicular_capacity_containers_day")
+                               else "Exceeds system capacity"),
+    }
+    steps_total = g("handling_steps_cst_consolidation") + g("unload_container_factor") + g("handling_steps_cst_distribution")
+
+    return Result(
+        road_cost=road_cost, cst_cost=cst_cost, cst_cost_excl_main_haul=cst_excl_m, m_max=m_max,
+        saving=saving, saving_pct=saving / road_cost if road_cost else 0.0, verdict=verdict,
+        road_breakdown={
+            "Consolidation hub handling": handling_road,
+            "Consolidation hub space + cooling": cons_space,
+            "Road transport (truck tour)": transport_road,
+            "Road service surcharges": service_road,
+        },
+        cst_breakdown={
+            "Consolidation hub handling": cst_a_handling,
+            "Consolidation hub space + cooling": cons_space,
+            "Main haul M": main_haul,
+            "Unloading CST container": cst_unload,
+            "Load last-mile vehicle": cst_load_lm,
+            "Distribution hub space": hub_space,
+            "Distribution hub cooling": hub_cooling,
+            "Distribution hub fixed operations": hub_fixed_ops,
+            "Last-mile tour": last_mile,
+            "Charging infrastructure": charging,
+        },
+        total_eup_per_day=total_eup, stops_per_day_cst=stops_cst,
+        road_tours_per_day=tours_road, lm_tours_per_day=tours_lm,
+        road_vehicles=veh_road, lm_vehicles=veh_lm,
+        road_utilisation=eup_road / q_road, lm_utilisation=eup_lm / q_lm,
+        road_lead_time_h=road_lead, cst_lead_time_h=cst_lead,
+        road_last_drop_clock_h=road_last, cst_last_drop_clock_h=cst_last,
+        hub_staff_hours_per_day=total_eup * steps_total * g("handling_min_per_step") / 60,
+        road_cost_per_day=road_cost * total_eup, cst_cost_per_day=cst_cost * total_eup,
+        annual_saving=(road_cost - cst_cost) * total_eup * days,
+        checks=checks, warnings=warnings,
+        lm_capacity_eup=q_lm, avg_weight_kg=avg_weight,
+    )

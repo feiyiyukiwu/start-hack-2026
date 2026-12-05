@@ -1,0 +1,8 @@
+name,payload_t,variable_chf_km,floor_eup,city_kmh,diesel,congestion,electric,hgv,source,note
+"Delivery van 3.5 t, diesel",,,4,20,1,1,0,0,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs section 10","floor space 4 EUP van, 15 EUP 18 t box, 33 EUP semi"
+"Delivery van 3.5 t, electric",,,4,20,0,1,1,0,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs section 10","floor space 4 EUP van, 15 EUP 18 t box, 33 EUP semi"
+"Truck 18 t, diesel",,,15,20,1,1,0,1,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs section 10","floor space 4 EUP van, 15 EUP 18 t box, 33 EUP semi"
+"Truck 18 t, electric",,,15,20,0,1,1,1,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs section 10","floor space 4 EUP van, 15 EUP 18 t box, 33 EUP semi"
+"Semi-trailer 40 t, diesel",,,33,18,1,1,0,1,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs section 10","floor space 4 EUP van, 15 EUP 18 t box, 33 EUP semi"
+"Semi-trailer 40 t, electric",,,33,18,0,1,1,1,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs section 10","floor space 4 EUP van, 15 EUP 18 t box, 33 EUP semi"
+E-cargo bike,0.25,0.1,0.5,15,0,0,1,0,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs section 10",1 roll container = 0.5 EUP; payload and cost per km are our assumptions; hourly cost = staff + ebike_own_cost_chf_h

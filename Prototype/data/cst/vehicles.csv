@@ -1,0 +1,7 @@
+name,payload_t,variable_chf_km,fixed_chf_h,source,note
+"Delivery van 3.5 t, diesel",0.85,0.49,67.51,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data A (CST calc., ASTAG cost model, validated 12/2024)",fixed rate includes the driver; never add wages on top
+"Delivery van 3.5 t, electric",0.85,0.48,69.02,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data A (CST calc., ASTAG cost model, validated 12/2024)",fixed rate includes the driver; never add wages on top
+"Truck 18 t, diesel",8,1.36,90.92,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data A (CST calc., ASTAG cost model, validated 12/2024)",fixed rate includes the driver; never add wages on top
+"Truck 18 t, electric",6.8,1.23,97.68,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data A (CST calc., ASTAG cost model, validated 12/2024)",fixed rate includes the driver; never add wages on top
+"Semi-trailer 40 t, diesel",26,1.8,93.01,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data A (CST calc., ASTAG cost model, validated 12/2024)",fixed rate includes the driver; never add wages on top
+"Semi-trailer 40 t, electric",24,1.71,101.62,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data A (CST calc., ASTAG cost model, validated 12/2024)",fixed rate includes the driver; never add wages on top

@@ -1,0 +1,22 @@
+name,value,unit,source,note
+operating_days_per_year,260,days,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data A (260 d basis of the vehicle cost rates)",
+congestion_surcharge,0.0728,share of transport cost,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (avg carrier surcharges 2025)",
+fuel_surcharge_diesel,0.08,share of transport cost,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (ASTAG fuel table 2026)",diesel vehicles only
+offhours_surcharge_share,0.5,share of hourly rate,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (Citytrans 04/2025)",applies to hours before 07:00
+chilled_vehicle_surcharge,0.2,share of vehicle tariff,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (Citytrans 04/2025)",
+unload_min_per_1000kg,5,min per 1000 kg,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (Swiss Post Cargo 07/2026)",time reference for unloading at the customer
+handling_cost_chf_per_step,7.3,CHF/EUP,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data C (4_Handling A)",full cost excl. building/rent = upper bound; our choice (range 3.25-7.30); rent is counted separately
+handling_cost_low_chf_per_step,3.25,CHF/EUP,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data C (4_Handling A)",lower bound excl. rent; only for sensitivity runs
+rent_consolidation_hub,90,CHF/m2*y,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data D (3_Hub_Space, periphery 70-110)",mid-range; our choice
+rent_dist_hub_city_edge,130,CHF/m2*y,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data D (3_Hub_Space, city edge 110-150)",mid-range; our choice
+rent_dist_hub_inner_city,205,CHF/m2*y,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data D (3_Hub_Space, inner city 150-260)",mid-range; our choice
+rent_cold_storage_min,200,CHF/m2*y,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data D (3_Hub_Space)",minimum rent of cold storage at any location
+staff_cost_chf_h,36.51421053,CHF/h,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data E (8_Staff_Emissions)",58300 CHF gross x 1.19 social contributions / 1900 h; full cost
+eup_per_container,1,EUP per container,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data F (5_System)",1 EUP = 2 roll containers
+funicular_capacity_containers_day,60000,containers/day,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data F (5_System)",
+funicular_speed_kmh,36,km/h,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data F (5_System)",conveyor speed 10 m/s
+funicular_distance_km,50,km,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data F (5_System)",reference distance consolidation hub - city
+road_main_distance_km,50,km,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data F (5_System)",same 50 km reference used for the road benchmark
+electricity_price_chf_kwh,0.5,CHF/kWh,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data H (e-truck energy basis)",we apply this price to hub cooling; our choice
+offhours_deadline_h,7,clock h,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (Citytrans rule)",off-hours surcharge before 07:00; also the delivery deadline
+hgv_night_ban_end_h,5,clock h,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (rules)",HGV > 3.5 t banned 22:00-05:00
