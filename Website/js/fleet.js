@@ -53,8 +53,10 @@
     let rows = st.filter((s) => filter === "all" || ACTIVE.has(s.status) || s.id === sel);
     rows = rows.sort((a, b) => (a.id === sel ? -1 : b.id === sel ? 1 : 0));
     const head = `<thead><tr><th>Vehicle</th><th>Status</th><th>Where · next stop</th><th class="num">Due</th><th class="num">On board</th><th class="num">Tour</th></tr></thead>`;
+    const kinds = new Set(sim.vehicles.map((v) => v.vname)); // more than one type = mixed fleet
+    const typeOf = (id) => (kinds.size > 1 && sim.vehicles[id - 1] && sim.vehicles[id - 1].vname ? ` <small>${esc(sim.vehicles[id - 1].vname.replace(/, (diesel|electric)/, " $1"))}</small>` : "");
     const body = rows.map((s) => `<tr data-v="${s.id}" class="${s.id === sel ? "sel" : ""}">
-      <td><span class="vchip" style="--c:${window.CSTCharts.windowColor(s.color)}">${s.id}</span></td>
+      <td><span class="vchip" style="--c:${window.CSTCharts.windowColor(s.color)}">${s.id}</span>${typeOf(s.id)}</td>
       <td><span class="st st-${s.status}">${S()[s.status]}</span></td>
       <td>${where(s)}</td>
       <td class="num">${s.eta !== null && ACTIVE.has(s.status) ? clock(s.eta) : "–"}</td>
@@ -65,7 +67,7 @@
     if (sel !== null && sim && sim.vehicles[sel - 1]) {
       const v = sim.vehicles[sel - 1];
       info.hidden = false;
-      info.innerHTML = `<b>Vehicle ${sel}</b> · ${v.tours.length} tour${v.tours.length === 1 ? "" : "s"} today · ${nf(v.eup)} pallets · ${nf(v.km)} km · first start ${clock(v.tours[0].t0)}, back ${clock(v.tours[v.tours.length - 1].ret)}
+      info.innerHTML = `<b>Vehicle ${sel}</b>${kinds.size > 1 && v.vname ? ` (${esc(v.vname)})` : ""} · ${v.tours.length} tour${v.tours.length === 1 ? "" : "s"} today · ${nf(v.eup)} pallets · ${nf(v.km)} km · first start ${clock(v.tours[0].t0)}, back ${clock(v.tours[v.tours.length - 1].ret)}
         <button class="btn ghost small" id="fleet-clear">Show all</button>`;
       info.querySelector("#fleet-clear").addEventListener("click", () => handlers.onSelect && handlers.onSelect(sel));
     } else info.hidden = true;

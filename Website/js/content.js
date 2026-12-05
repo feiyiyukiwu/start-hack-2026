@@ -16,7 +16,7 @@
       { n: "wage_factor", label: "Wage factor (driver + staff)", tag: "Costs", min: 0.6, max: 1.6, step: 0.05, mode: "routed", key: true },
       { n: "handling_cost_chf_per_step", label: "Handling cost per step", tag: "Hubs", min: 0, max: 15, step: 0.05, key: true },
       { n: "daily_volume_per_shipper", label: "Daily volume per shipper", tag: "Demand", min: 10, max: 1500, step: 10, mode: "formula", key: true },
-      { n: "drop_size_eup", label: "Pallets per stop (drop size)", tag: "Demand", min: 0.25, max: 15, step: 0.25, mode: "formula", key: true },
+      { n: "drop_size_eup", label: "Pallets per stop (drop size)", tag: "Demand", min: 0.25, max: 15, step: 0.25, key: true },
     ] },
     { id: "demand", title: "Demand & bundling", tag: "Demand", items: [
       { n: "address_overlap_share", label: "Address overlap between shippers", min: 0, max: 1, step: 0.05 },

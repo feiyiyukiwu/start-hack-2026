@@ -192,6 +192,7 @@
       ["Pallets per day", n0(r.total_eup_per_day), n0(r.total_eup_per_day)],
       ["Stops per day", n0(r.total_eup_per_day / d.drop_road), n0(r.stops_per_day_cst)],
       ["Pallets per stop", chf(d.drop_road), chf(routed ? T.pallets / T.stops : d.drop_cst)],
+      ["Roll containers per stop (1 EUP = 2, CST)", chf(d.drop_road * 2, 1), chf((routed ? T.pallets / T.stops : d.drop_cst) * 2, 1)],
       ["Tours per day", n0(r.road_tours_per_day), n0(r.lm_tours_per_day)],
       ["Vehicles (shifts ≤ " + P.max_shift_h + " h)", n0(r.road_vehicles), n0(r.lm_vehicles)],
       ["Load factor", n0(r.road_utilisation * 100) + " %", n0(r.lm_utilisation * 100) + " %"],
