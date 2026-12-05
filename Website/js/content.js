@@ -100,6 +100,15 @@
       { n: "funicular_capacity_containers_day", label: "Funicular capacity", min: 0, max: 200000, step: 1000 },
       { n: "operating_days_per_year", label: "Operating days per year", min: 200, max: 365, step: 1 },
     ] },
+    { id: "co2", title: "Emissions (kg CO2-eq)", items: [
+      { n: "co2_electricity_kg_kwh", label: "Electricity factor (ewz mix)", min: 0, max: 0.6, step: 0.001 },
+      { n: "co2_diesel_kg_per_l", label: "Diesel, well-to-wheel per litre", min: 0, max: 4, step: 0.01 },
+      { n: "co2_van_diesel_kg_km", label: "Diesel van per km (mobitool)", min: 0, max: 1, step: 0.01 },
+      { n: "diesel_l_km_truck_18t", label: "18 t diesel truck consumption", min: 0, max: 0.6, step: 0.01 },
+      { n: "kwh_km_van_electric", label: "E-van energy per km", min: 0, max: 1, step: 0.01 },
+      { n: "production_co2_kg_km_van_electric", label: "E-van production per km", min: 0, max: 0.5, step: 0.01 },
+      { n: "funicular_kwh_per_eup_km", label: "Funicular energy per pallet-km", min: 0, max: 0.2, step: 0.005 },
+    ] },
     { id: "mix", title: "Product mix (sheet formula)", items: [
       { n: "share_groceries_ambient", label: "Share groceries ambient", min: 0, max: 1, step: 0.05, mode: "formula", pct: true },
       { n: "share_groceries_chilled", label: "Share groceries chilled", min: 0, max: 1, step: 0.05, mode: "formula", pct: true },

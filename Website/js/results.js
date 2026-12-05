@@ -27,11 +27,16 @@
     "Last-mile driver": "#8eeac6",
     "Last-mile surcharges": "#c4f5e2",
     "Charging infrastructure": "#e8fff6",
+    // emissions
+    "Road truck": "#f2a541",
+    "Consolidation hub cooling": "#3a6ea8",
+    "Funicular main haul": "#b18cff",
+    "Last-mile vehicle": "#3dd6a0",
   };
 
   function render(ctx) {
     const r = ctx.result;
-    hero(ctx); kpis(ctx); breakdown(r); chainTime(ctx); sweeps(ctx); compareHub(ctx); compareBundle(ctx);
+    hero(ctx); kpis(ctx); breakdown(r); emissions(r); chainTime(ctx); sweeps(ctx); compareHub(ctx); compareBundle(ctx);
     ops(ctx); checks(ctx); warnings(ctx); wtp(ctx); pilot(ctx); inputs(ctx);
     const note = ctx.state.mode === "routed"
       ? `Last mile <b>routed on the map</b>: ${n0(ctx.plan && ctx.plan.ok ? ctx.plan.totals.customer_stops : 0)} customer stops, straight-line distance × ${ctx.state.P.routing_detour_factor} detour, priced with the CST rates. Direct truck and hub costs: team-sheet formulas.`
@@ -72,6 +77,21 @@
       <div class="bd-row"><span class="who" style="color:var(--amber)">Direct truck</span><div class="bd-bar">${bar(r.road_breakdown)}</div><span class="tot">${chf(r.road_cost)}</span></div>
       <div class="bd-row"><span class="who" style="color:var(--mint)">CST chain</span><div class="bd-bar">${bar(r.cst_breakdown)}</div><span class="tot">${chf(r.cst_cost)}</span></div>
       <div class="bd-legend">${leg("Direct truck", r.road_breakdown)}${leg("CST chain", r.cst_breakdown)}</div>`;
+  }
+
+  function emissions(r) {
+    const kg = (v) => (isFinite(v) ? v.toLocaleString("de-CH", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : "–");
+    const max = Math.max(r.road_co2_kg, r.cst_co2_kg, 1e-9);
+    const bar = (bd) => Object.entries(bd).filter(([, v]) => v > 0).map(([k, v]) =>
+      `<div class="bd-seg" style="width:${(v / max * 100).toFixed(3)}%;background:${COLORS[k] || "#93a3bd"}" title="${esc(k)}: ${kg(v)} kg"></div>`).join("");
+    const leg = (title, bd) => `<div class="grp">${title}</div>` + Object.entries(bd).map(([k, v]) =>
+      `<div><span class="swatch" style="background:${COLORS[k] || "#93a3bd"}"></span>${esc(k)}<b>${kg(v)}</b></div>`).join("");
+    $("emissions").innerHTML = `
+      <div class="bd-row"><span class="who" style="color:var(--amber)">Direct truck</span><div class="bd-bar">${bar(r.road_co2_breakdown)}</div><span class="tot">${kg(r.road_co2_kg)}</span></div>
+      <div class="bd-row"><span class="who" style="color:var(--mint)">CST chain</span><div class="bd-bar">${bar(r.cst_co2_breakdown)}</div><span class="tot">${kg(r.cst_co2_kg)}</span></div>
+      <p class="fine">CST emits <b>${chf(Math.abs(r.co2_saving_pct) * 100, 0)} %</b> ${r.co2_saving_pct >= 0 ? "less" : "more"} per pallet · ${n0(r.annual_co2_saving_t)} t CO<sub>2</sub>-eq saved per year · vehicle-km per pallet: truck ${chf(r.road_km_per_pallet)}, last mile ${chf(r.lm_km_per_pallet)}.
+      Diesel van and Zurich electricity factors: <b>CST</b> data pack (mobitool, ewz). Other vehicles (energy per km × factor + production) and funicular energy: <b>ASSUMPTION</b>, to replace with mobitool v3.1.</p>
+      <div class="bd-legend">${leg("Direct truck", r.road_co2_breakdown)}${leg("CST chain", r.cst_co2_breakdown)}</div>`;
   }
 
   function chainTime(ctx) {

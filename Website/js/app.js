@@ -199,11 +199,27 @@
     if (pr.special === "breakdown") {
       const shuttle = roadShuttleCost(state.P);
       state.P.main_haul_price_chf_eup = +shuttle.toFixed(2);
+      const shuttleCo2 = roadShuttleCo2(state.P);
+      if (state.P.co2_electricity_kg_kwh > 0 && state.P.funicular_distance_km > 0) {
+        state.P.funicular_kwh_per_eup_km = shuttleCo2 / (state.P.funicular_distance_km * state.P.co2_electricity_kg_kwh);
+        extraNotes.push(`Funicular breakdown: main-haul emissions = the truck shuttle's ${shuttleCo2.toFixed(2)} kg CO2-eq/pallet ("funicular energy per pallet-km" set to the equivalent).`);
+      }
       state.P.funicular_speed_kmh = state.P.road_access_speed_kmh;
       extraNotes.push(`Funicular breakdown (team ASSUMPTION): M replaced by a full 18 t truck shuttle from the consolidation hub to the urban hub = ${shuttle.toFixed(2)} CHF/pallet (CST truck rates, ${state.P.funicular_distance_km} km each way); "funicular speed" set to the road speed.`);
     }
     state.preset = id;
     schedule();
+  }
+  /** Pallets per full 18 t diesel shuttle truck (payload or floor space). */
+  function shuttleLoad(P) {
+    const v = D.vehicles["Truck 18 t, diesel"];
+    const w = window.CSTModel.averageWeightKg(P) || 300;
+    const step = P.capacity_rounding_step_eup;
+    return Math.max(step, Math.min(v.floor_eup, Math.floor(v.payload_t * 1000 / w / step + 1e-9) * step));
+  }
+  /** kg CO2-eq per pallet of that shuttle, there and back. */
+  function roadShuttleCo2(P) {
+    return 2 * P.funicular_distance_km * window.CSTModel.vehicleCo2KgKm(P, "Truck 18 t, diesel") / shuttleLoad(P);
   }
   /** Fallback main haul when the funicular is down: full 18 t diesel truck there and back, per pallet (CST rates). */
   function roadShuttleCost(P) {

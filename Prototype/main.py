@@ -39,6 +39,15 @@ def print_costs(r, scenario: Scenario) -> None:
     print(f"MAXIMUM main-haul cost per pallet at which CST still matches road: M_max = {r.m_max:.2f} CHF/pallet")
     print(f"Tours/day: road {r.road_tours_per_day:.0f}, last mile {r.lm_tours_per_day:.0f} "
           f"({r.lm_vehicles:.0f} vehicles); lead time/pallet: road {r.road_lead_time_h:.2f} h, CST {r.cst_lead_time_h:.2f} h")
+    print(f"\n== Emissions per pallet (EUP), kg CO2-eq, life cycle ==")
+    print(f"{'component':<36} {'Road':>9} {'CST':>9}")
+    for n in dict.fromkeys(list(r.road_co2_breakdown) + list(r.cst_co2_breakdown)):
+        print(f"{n:<36} {r.road_co2_breakdown.get(n, 0.0):>9.3f} {r.cst_co2_breakdown.get(n, 0.0):>9.3f}")
+    print(f"{'TOTAL kg CO2-eq/pallet':<36} {r.road_co2_kg:>9.3f} {r.cst_co2_kg:>9.3f}")
+    print(f"CST emits {r.co2_saving_pct:.0%} less per pallet; {r.annual_co2_saving_t:,.0f} t CO2-eq saved per year "
+          f"(vehicle-km/pallet: road {r.road_km_per_pallet:.2f}, last mile {r.lm_km_per_pallet:.2f})")
+    print("  factors: diesel van and Zurich electricity from the CST data pack (mobitool, ewz); "
+          "all other vehicles and the funicular are our assumptions (energy/km x factor + production)\n")
     for k, v in r.checks.items():
         print(f"  check {k}: {v}")
     w = r.road_windows
