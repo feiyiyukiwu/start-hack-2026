@@ -260,7 +260,7 @@ def solve_cached(T, D, units, service, windows, cap, n_veh, depart, tour_max, pe
         except (ValueError, KeyError, TypeError):
             pass  # unreadable cache entry: solve again and overwrite it
     if cache_only:
-        raise NotCached("routes for these levers are not pre-computed (run tools/precompute_demo.py)")
+        raise NotCached("routes for these inputs are not in the route cache")
     t0 = time.time()
     sol = solve_vrp_tw(T.tolist(), D.tolist(), units, service, windows, cap, n_veh, depart, tour_max, penalty,
                        limit, solution_limit=sol_limit)
