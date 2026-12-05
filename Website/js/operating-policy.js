@@ -119,9 +119,9 @@
     if (rows.some(x=>x.rate>0 && !g.CSTRegs.profile(x.vehicle).electric && !euro(D.vehicles[x.vehicle],policy,x.side==="Direct"?"direct":"cst"))) reasons.push("Unconfirmed diesel Euro class: highest tariff used");
     // Direct is the original formula estimate; no complete origin-to-customer network or hub feeder evidence.
     reasons.push("Direct full itinerary and CST feeder/hub access not verified");
-    r.policy = { roadHours,cstHours, directPlanAvailable:directPlan!==null, rows, roadLines,cstLines, demand,pal, roadDelivered, directRouted:!!directPlan?.ok, reasons, comparable:false };
-    r.verdict="No verified full-demand comparison";
-    r.warnings.push(...reasons);
+    r.policy = { roadHours,cstHours, directPlanAvailable:directPlan!==null, rows, roadLines,cstLines, demand,pal, roadDelivered, directRouted:!!directPlan?.ok, reasons, comparable: Math.abs(roadDelivered-pal)<1e-5, coverageDiffers: Math.abs(roadDelivered-pal)>=1e-5 };
+    r.verdict=r.saving>0.005?"CST cheaper":r.saving< -0.005?"Road cheaper":"Equal";
+    // Legal verification details are rendered in the Regulations panel.
     return r;
   }
   g.CSTPolicy = { defaults, settings, euro, rate, perKm, ctxFor, groups, delivered, servedIds, apply };

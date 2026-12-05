@@ -38,19 +38,19 @@
     const r = ctx.result;
     hero(ctx); kpis(ctx); breakdown(r); emissions(r); chainTime(ctx); sweeps(ctx); compareHub(ctx); compareBundle(ctx);
     ops(ctx); checks(ctx); warnings(ctx); wtp(ctx); pilot(ctx); inputs(ctx);
-    const note = (r.policy ? "<b>Conditional estimates, not an authorised operating plan.</b> See Regulations for demand coverage and evidence. " : "") + (ctx.state.mode === "routed"
+    const note = (r.policy ? "<b>Model estimates under stated assumptions.</b> See Regulations for legal checks. " : "") + (ctx.state.mode === "routed"
       ? `Last mile <b>routed on the map</b>: ${n0(ctx.plan && ctx.plan.ok ? ctx.plan.totals.customer_stops : 0)} customer stops, OSM street routes where available, priced with the CST rates. Direct urban routes use the edge hub as an entry proxy when available; trunk and hub costs remain estimates.`
       : "Last mile by the <b>team-sheet density formula</b> (stops, area, route constant), checked against the sheet in tests.html.");
-    $("mode-note").innerHTML = note;
+    $("mode-note").innerHTML = note + (r.policy?.coverageDiffers ? "<br><b>Different scheduled demand:</b> Direct "+n1(r.policy.roadDelivered)+" / "+n1(r.policy.demand)+" EUP; CST "+n1(r.policy.pal)+" / "+n1(r.policy.demand)+" EUP. Cost and annual saving estimates are not a like-for-like comparison." : "");
   }
 
   function hero(ctx) {
     const r = ctx.result;
     $("hero-kpis").innerHTML = [
-      ["road", "Direct truck", chf(r.road_cost), "CHF per pallet"],
-      ["cst", "CST chain", chf(r.cst_cost), `CHF per pallet · incl. M = ${chf(ctx.state.P.main_haul_price_chf_eup)}`],
-      ["", "Max main-haul price", r.policy && !r.policy.comparable ? "–" : chf(r.m_max), "CHF per pallet the funicular may charge"],
-      ["", "Annual saving", r.policy && !r.policy.comparable ? "–" : n0(r.annual_saving), `CHF per year · ${n0(r.total_eup_per_day)} pallets/day`],
+      ["road", "Direct truck", chf(r.road_cost), r.policy ? "CHF per pallet · "+n1(100*r.policy.roadDelivered/r.policy.demand)+"% scheduled" : "CHF per pallet"],
+      ["cst", "CST chain", chf(r.cst_cost), `CHF per pallet · incl. M = ${chf(ctx.state.P.main_haul_price_chf_eup)}${r.policy ? " · "+n1(100*r.policy.pal/r.policy.demand)+"% scheduled" : ""}`],
+      ["", "Max main-haul price", chf(r.m_max), "Estimated CHF per pallet the funicular may charge"],
+      ["", "Annual saving", n0(r.annual_saving), `Projected CHF/year at ${n0(r.total_eup_per_day)} pallets/day${r.policy?.coverageDiffers ? " · different coverage" : ""}`],
     ].map(([c, l, v, s]) => `<div class="hero-kpi ${c}"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`).join("");
   }
 
@@ -60,8 +60,8 @@
     $("kpis").innerHTML = [
       ["road", "Direct truck", chf(r.road_cost), "CHF / pallet"],
       ["cst", "CST chain", chf(r.cst_cost), "CHF / pallet"],
-      [r.policy ? "" : r.saving >= 0 ? "good" : "bad", "Saving with CST", r.policy && !r.policy.comparable ? "–" : sign(r.saving), r.policy ? r.verdict : `${sign(r.saving_pct * 100, 1)} % · ${r.verdict}`],
-      [r.policy ? "" : head >= 0 ? "good" : "bad", "M_max (break-even)", r.policy && !r.policy.comparable ? "–" : chf(r.m_max), `${r.policy && !r.policy.comparable ? "Not comparable" : sign(head)+" vs. your M = "+chf(M)}`],
+      [r.saving >= 0 ? "good" : "bad", "Saving with CST", sign(r.saving), `${sign(r.saving_pct * 100, 1)} % · ${r.verdict}`],
+      [head >= 0 ? "good" : "bad", "M_max (break-even)", chf(r.m_max), `${sign(head)+" vs. your M = "+chf(M)}`],
       ["", "Lead time", `${n0(r.road_lead_time_h * 60)} / ${n0(r.cst_lead_time_h * 60)}`, "min per pallet · truck / CST"],
       ["", "Last delivery", `${clock(r.road_last_drop_clock_h)} / ${clock(r.cst_last_drop_clock_h)}`, "truck / CST · deadline " + clock(ctx.state.P.offhours_deadline_h)],
     ].map(([c, l, v, s]) => `<div class="kpi ${c}"><div class="label">${l}</div><div class="kpi-value">${v}</div><div class="sub">${s}</div></div>`).join("");
@@ -148,7 +148,7 @@
   function cmpCol(title, r, on, extra) {
     if (!r || !r.ok) return `<div class="cmp-col"><h4>${title}</h4><div class="row">${esc((r && r.errors || ["not available"]).join("; "))}</div></div>`;
     return `<div class="cmp-col${on ? " on" : ""}"><h4>${title}${on ? ' <span class="badge cst">CURRENT</span>' : ""}</h4>
-      <div class="big${r.m_max < 0 ? " neg" : ""}">${r.policy && !r.policy.comparable ? "–" : chf(r.m_max)}</div><div class="row"><span>M<sub>max</sub>, CHF per pallet</span></div>
+      <div class="big${r.m_max < 0 ? " neg" : ""}">${chf(r.m_max)}</div><div class="row"><span>M<sub>max</sub>, CHF per pallet</span></div>
       <div class="row">CST chain<b>${chf(r.cst_cost)} CHF</b></div>
       <div class="row">Last mile km / pallet<b>${chf(r.lm_km_per_pallet)}</b></div>
       <div class="row">Vehicles · tours<b>${n0(r.lm_vehicles)} · ${n0(r.lm_tours_per_day)}</b></div>
@@ -318,7 +318,7 @@
         <div class="pfig">Urban hub area<b>${n0(hubArea)} m²</b></div>
         <div class="pfig">Operating cost, CST chain<b>${n0(cstCost)} CHF</b></div>
         <div class="pfig">Same pallets by direct truck<b>${n0(roadCost)} CHF</b></div>
-        <div class="pfig">Difference over the pilot<b style="color:${roadCost >= cstCost ? "var(--mint)" : "var(--amber)"}">${r.policy && !r.policy.comparable ? "Not comparable" : sign(roadCost - cstCost, 0)+" CHF"}</b></div></div>
+        <div class="pfig">Difference over the pilot<b style="color:${roadCost >= cstCost ? "var(--mint)" : "var(--amber)"}">${sign(roadCost - cstCost, 0)+" CHF (estimate)"}</b></div></div>
       <div><h4>Partners</h4><ul>${PI.partners.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
       <div><h4>KPIs</h4><ul>${PI.kpis.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>`;
   }
@@ -353,10 +353,11 @@
     }
     $("live-road").textContent = chf(r.road_cost);
     $("live-cst").textContent = chf(r.cst_cost);
-    $("live-mmax").textContent = r.policy && !r.policy.comparable ? "–" : chf(r.m_max);
+    $("live-mmax").textContent = chf(r.m_max);
     const v = $("live-verdict");
-    if(r.policy && !r.policy.comparable){v.textContent="Conditional estimates · no verified winner";v.className="verdict err";return;}
+    
     v.textContent = r.verdict === "CST cheaper" ? `CST cheaper by ${chf(r.saving)}` : r.verdict === "Road cheaper" ? `Truck cheaper by ${chf(-r.saving)}` : "Equal";
+    if(r.policy) v.textContent += r.policy.coverageDiffers ? " (est. · different coverage)" : " (est.)";
     v.className = "verdict " + (r.saving > 0.005 ? "win" : r.saving < -0.005 ? "lose" : "");
   }
 

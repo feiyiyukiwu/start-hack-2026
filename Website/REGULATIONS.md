@@ -129,9 +129,9 @@ not merge in the older independent policy route evaluator.
   Confirm actual hub staff hours, applicable legal regime, replacement rest.
 - Direct city routing uses the edge hub as proxy entry and adds model round-trip
   trunk km and time; the actual external depot route and feeder/hub streets are
-  not available. No unmodelled feeder LSVA amount is invented. Full-demand
-  comparisons and verdicts are withheld until the missing real-world evidence
-  and complete service are established. Formula-only costs remain estimates.
+  not available. No unmodelled feeder LSVA amount is invented. Cost comparisons and verdicts are displayed as model estimates; unequal
+  scheduled demand is explicitly flagged. Annual savings are projections at
+  the stated demand, not verified like-for-like savings. Formula-only costs remain estimates.
 - Alternative selection checks accessible round-trip paths before choosing a
   cheaper type; the test district recovers Akaraka, Bernerhof and roots with
   cargo bikes. Clube Social Summergarte stays in demand pending a confirmed

@@ -48,7 +48,7 @@ const sc={road_vehicle:truck.name,lm_vehicle:van.name,hub_location:"Inner city"}
 const snapshot=JSON.stringify(policy);
 const calc=f=>C.apply(CSTRouting.priceRouted(P,D.vehicles,sc,{},plan,10),P,sc,plan,reg,policy,f,{bad:1},direct);
 const r=calc(null), hyp=calc({dieselFactor:2,electricRate:0,subsidy:2,nightEnd:5,nightStart:22});
-assert(r.ok);assert(!r.policy.comparable);assert.equal(r.policy.pal,delivered);assert.equal(r.policy.roadDelivered,C.delivered(direct));
+assert(r.ok);assert(!r.policy.comparable);assert(r.policy.coverageDiffers);assert.equal(r.verdict,r.saving>0.005?"CST cheaper":r.saving< -0.005?"Road cheaper":"Equal");assert(Number.isFinite(r.m_max));assert(Number.isFinite(r.annual_saving));assert.equal(r.policy.pal,delivered);assert.equal(r.policy.roadDelivered,C.delivered(direct));
 assert(r.policy.roadLines["LSVA (current statutory rate)"]>0);assert(Math.abs(hyp.cst_cost-r.cst_cost+2)<1e-8);
 assert(hyp.road_cost>r.road_cost);assert.equal(JSON.stringify(policy),snapshot);
 for(const side of ["road","cst"])assert(Math.abs(r[side+"_cost"]-Object.values(r[side+"_breakdown"]).reduce((a,b)=>a+b,0))<1e-8);
