@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DB = ROOT / "data" / "workbook"
 OUT = ROOT.parent / "Website" / "js" / "data" / "workbook.js"
 SRC = "Hack_locations_Hub_optimization_cleaned.xlsx"
+EXCLUDED_HUBS = {"IC3"}  # Druckzentrum Zuerich (inner city #2): dropped by team decision, stays in the CSVs
 BASIS = "workbook estimate (OSM-based customer list, demand model of the workbook)"
 
 # hub text that mixes in figures computed on the full workbook demand base is not shown
@@ -166,7 +167,9 @@ def main():
     hubs = []
     for h in hubs_db:
         hid = h["hub_id"]
-        rows = [r for r in dist if r["hub_id"] == hid and r["customer_id"] in eup_of]
+        if hid in EXCLUDED_HUBS:
+            continue
+        rows =[r for r in dist if r["hub_id"] == hid and r["customer_id"] in eup_of]
         w = sum(eup_of[r["customer_id"]] for r in rows)
         km = sum(eup_of[r["customer_id"]] * f(r["km"]) for r in rows) / w
         mn = sum(eup_of[r["customer_id"]] * f(r["min_adjusted"]) for r in rows) / w
