@@ -18,6 +18,25 @@ powershell -ExecutionPolicy Bypass -File Website/serve.ps1
 
 Then open http://localhost:8080. You can also open `Website/index.html` directly from disk.
 
+## Project workbook data and district visibility
+
+Customers (restaurants, supermarket branches) and the hub candidates come from the team workbook
+`Hack_locations_Hub_optimization_cleaned.xlsx`. The "database" is a set of CSV tables in
+`Prototype/data/workbook/` that holds **every** district, Kreis 1 included.
+
+| Step | Command (from `Prototype/`) | What it does |
+|---|---|---|
+| Import | `python3 tools/import_workbook.py [workbook.xlsx]` | Workbook → CSV tables. Keeps `districts.csv` as it is. |
+| Publish to the site | `python3 tools/build_web_data.py` | CSV tables → `Website/js/data/workbook.js`, **active districts only**. |
+
+`Prototype/data/workbook/districts.csv` has one row per district with `status` = `active` or `hidden`.
+Kreis 4 and 5 are `active`; **Kreis 1 is `hidden`**: stored, but not in any file the browser loads. To show Kreis 1
+later, set its status to `active` and run `build_web_data.py` again (no re-import). The district outline in
+`js/data/geo.js` covers Kreis 4 and 5 only, so a Kreis 1 outline has to be added for the map when it goes live.
+
+Hubs: the two best-ranked eligible candidates of each type (workbook rank, as is) are shown; rank 1 is the default.
+Customer demand is per restaurant and branch (workbook estimate, labelled ASSUMPTION).
+
 ## Files
 
 | File | What it does |
@@ -26,7 +45,8 @@ Then open http://localhost:8080. You can also open `Website/index.html` directly
 | `js/routing.js` | In-browser last mile, ported from `Prototype/src/lastmile.py` (stops, splitting, bundling, `schedule_shifts`, totals). The tours come from a fast heuristic (sweep per delivery window, nearest neighbour + 2-opt) on straight-line distance × `routing_detour_factor`, not from OR-Tools on the road graph. |
 | `js/content.js` | Control layout, presets, WTP matrix and pilot. The WTP and pilot numbers are team placeholders, labelled ASSUMPTION in the UI. |
 | `js/map.js`, `js/controls.js`, `js/results.js`, `js/charts.js`, `js/app.js` | The UI. |
-| `js/data/*.js` | **Generated** from the CSV files. Do not edit by hand. |
+| `js/data/*.js` | **Generated** from the CSV files (`workbook.js` by `Prototype/tools/build_web_data.py`). Do not edit by hand. |
+| `js/workbook-ui.js` | Hub-candidate and customers-and-demand panels. |
 | `tools/build-data.ps1` | Regenerates `js/data/*.js`. It applies the same rules as `params.py`: one home per name, and a source on every row. |
 | `tests.html` | Golden values from `Prototype/tests/test_costmodel.py`, plus odd-input and routing checks. Open it in a browser; the title shows PASS/FAIL. |
 

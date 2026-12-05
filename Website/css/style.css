@@ -333,3 +333,28 @@ table.inputs tr.mod td.num { color: var(--mint); font-weight: 600; }
   .map-time { position: static; border-radius: 0; }
   .scenario-row { grid-template-columns: 1fr; }
 }
+
+/* ---------------- workbook panels: hub candidates, customers & demand */
+.dim { color: var(--dim); font-weight: 400; }
+.hub-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.hub-group-t { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 6px 0 10px; }
+.hub-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--bg-2); margin-bottom: 12px; }
+.hub-card.on { border-color: var(--mint); }
+.hub-card h4 { margin: 0 0 4px; font-size: 14.5px; display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.hub-card .pill { font-family: var(--mono); font-size: 10.5px; color: var(--mint); border: 1px solid rgba(61, 214, 160, .45); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.hub-addr { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+.hub-use { margin-bottom: 4px; font-size: 12.5px; padding: 5px 12px; }
+.hub-sec { font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 12px 0 4px; }
+.hub-card .row { display: flex; justify-content: space-between; gap: 14px; font-size: 13px; color: var(--muted); padding: 2px 0; }
+.hub-card .row b { color: var(--text); font-weight: 500; text-align: right; }
+.hub-note { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+.hub-list { margin-top: 10px; }
+.hub-list-t { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.hub-list.pro .hub-list-t { color: var(--mint); } .hub-list.con .hub-list-t { color: var(--amber); } .hub-list.cond .hub-list-t { color: var(--blue); }
+.hub-list ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
+.cust-kpis { margin: 10px 0 16px; }
+.cust-tables .hub-sec:first-child { margin-top: 0; }
+table.mini { font-size: 12.5px; margin-bottom: 4px; }
+table.mini th { text-align: left; font-weight: 500; color: var(--dim); }
+table.mini th.num, table.mini td.num { text-align: right; }
+@media (max-width: 860px) { .hub-groups { grid-template-columns: 1fr; } }

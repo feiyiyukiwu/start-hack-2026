@@ -26,7 +26,7 @@ window.CST_DATA.params = {
   shippers_bundled: { value: 5, unit: "shippers", origin: "ASSUMPTION", source: "Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs", note: "bundling lever" },
   address_overlap_share: { value: 0.3, unit: "share", origin: "ASSUMPTION", source: "Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs", note: "share of a shipper's addresses also served by other shippers" },
   drop_size_eup: { value: 2, unit: "EUP per stop", origin: "ASSUMPTION", source: "Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs", note: "key break-even lever" },
-  service_area_km2: { value: 7, unit: "km2", origin: "ASSUMPTION", source: "Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs", note: "Zurich Kreis 1, 4, 5 (about 7 km2)" },
+  service_area_km2: { value: 7, unit: "km2", origin: "ASSUMPTION", source: "Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs", note: "Team sheet service area (about 7 km2), used in formula mode only and kept for the golden tests; routed mode uses the area of the active districts" },
   route_constant_k: { value: 0.93, unit: "-", origin: "ASSUMPTION", source: "Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs (literature)", note: "BHH 0.71 x road circuity 1.3; route km = k*sqrt(n*A)" },
   stop_distance_override_km: { value: 0, unit: "km", origin: "ASSUMPTION", source: "Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs", note: "0 = off: distance between stops computed from density" },
   share_groceries_ambient: { value: 0.4, unit: "share", origin: "ASSUMPTION", source: "Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs", note: "" },

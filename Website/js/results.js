@@ -146,7 +146,12 @@
       note = `<div class="cmp-note">The <b>${better}</b> hub leaves ${chf(Math.abs(a.m_max - b.m_max))} CHF/pallet more room for the main haul. ` +
         (better === "inner-city" ? "Cheaper rent at the edge does not make up for the longer last-mile tours." : "Cheaper rent at the edge outweighs the longer last-mile tours.") + "</div>";
     }
-    $("cmp-hub").innerHTML = `<div class="cmp">${cmpCol("Inner city · Pfingstweidstrasse", a, cur === "Inner city", rentRow("Inner city"))}${cmpCol("City edge · Altstetten", b, cur === "City edge", rentRow("City edge"))}</div>${note}`;
+    const WB = window.CST_DATA.workbook, sel = ctx.state.hubSel || {};
+    const hubName = (cat, fallback) => {
+      const h = WB && WB.hubs.find((x) => x.id === sel[cat]);
+      return h ? `${cat} · ${h.name.replace(/\s*\(.*$/, "")}` : fallback;
+    };
+    $("cmp-hub").innerHTML = `<div class="cmp">${cmpCol(hubName("Inner city", "Inner city"), a, cur === "Inner city", rentRow("Inner city"))}${cmpCol(hubName("City edge", "City edge"), b, cur === "City edge", rentRow("City edge"))}</div>${note}`;
   }
 
   function compareBundle(ctx) {

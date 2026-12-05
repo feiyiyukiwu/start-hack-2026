@@ -10,9 +10,16 @@
     "max_shift_h", "lm_start_h", "hgv_night_ban_end_h", "routing_detour_factor", "min_driver_shift_h", "offhours_deadline_h",
     "night_start_h", "night_end_h", "hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon"];
 
+  const WB = D.workbook || null;
+  /** Rank-1 hub of each group is the default (project workbook); rank 2 can be picked on the map or in the hub card. */
+  const defaultHubSel = () => {
+    const o = {};
+    if (WB) WB.hubs.forEach((h) => { if (h.rank === 1) o[h.category] = h.id; });
+    return o;
+  };
   const deepCats = () => JSON.parse(JSON.stringify(D.categories));
   const state = {
-    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base",
+    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(),
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
   };
   const wtp = JSON.parse(JSON.stringify(CONTENT.WTP));
@@ -111,7 +118,8 @@
     const r = out.result;
     const errBox = document.getElementById("errors");
     window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
-    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, enabled: state.enabled, P: state.P });
+    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, P: state.P });
+    if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r);
     tick();
     if (!r.ok) {
@@ -182,6 +190,19 @@
   }
 
   // ---------------------------------------------------------------- handlers
+  /** Use one of the workbook's hub candidates: moves the hub of its group and switches to that group. */
+  function selectHub(category, id) {
+    const h = WB && id ? WB.hubs.find((x) => x.id === id && x.category === category) : null;
+    if (h) {
+      state.hubSel[category] = h.id;
+      if (category === "Inner city") { state.P.hub_lat = h.lat; state.P.hub_lon = h.lon; }
+      else { state.P.hub_edge_lat = h.lat; state.P.hub_edge_lon = h.lon; }
+    }
+    state.sc.hub_location = category;
+    state.preset = null;
+    schedule();
+  }
+
   function setParam(n, v) {
     state.P[n] = v;
     state.preset = null;
@@ -191,6 +212,7 @@
     const pr = CONTENT.PRESETS.find((p) => p.id === id);
     state.P = Object.assign({}, BASE);
     state.sc = Object.assign({}, BASE_SC);
+    state.hubSel = defaultHubSel();
     extraNotes = [];
     if (pr.p) Object.assign(state.P, pr.p);
     if (pr.scale) for (const [k, f] of Object.entries(pr.scale)) state.P[k] = BASE[k] * f;
@@ -243,7 +265,7 @@
   }
 
   function start() {
-    window.CSTMap.init({ onHubSelect: (loc) => { state.sc.hub_location = loc; state.preset = null; schedule(); } });
+    window.CSTMap.init({ onHubSelect: selectHub });
     window.CSTControls.init(state, {
       onParam: (n, v, isReset) => { setParam(n, v); if (isReset) window.CSTControls.sync(state); },
       onScenario: (k, v) => { state.sc[k] = v; state.preset = null; schedule(); },

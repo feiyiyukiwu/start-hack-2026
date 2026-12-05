@@ -42,12 +42,16 @@
     return total;
   }
 
+  /** Relative demand of one customer vs. its category mean (workbook customers carry it as cu[4]; default 1). */
+  const custFactor = (cu) => (typeof cu[4] === "number" && cu[4] >= 0 ? cu[4] : 1);
+
   function demandMix(customers, categories) {
     let tot = 0, w = 0, c = 0;
     for (const cu of customers) {
       const cat = categories[cu[2]];
       if (!cat || cat.eup_per_day <= 0) continue;
-      tot += cat.eup_per_day; w += cat.eup_per_day * cat.weight_kg; c += cat.eup_per_day * cat.chilled_share;
+      const e = cat.eup_per_day * custFactor(cu);
+      tot += e; w += e * cat.weight_kg; c += e * cat.chilled_share;
     }
     return tot ? [w / tot, c / tot] : [0, 0];
   }
@@ -62,7 +66,7 @@
       const before = acc; acc += 1 / dropScale;
       if (Math.floor(acc + EPS) > Math.floor(before + EPS)) {
         stops.push({ cust: idx, lat: cu[0], lon: cu[1], cat: cu[2], name: cu[3],
-          eup: cat.eup_per_day * dropScale * factor, ws: cat.window_start_h, we: cat.window_end_h });
+          eup: cat.eup_per_day * custFactor(cu) * dropScale * factor, ws: cat.window_start_h, we: cat.window_end_h });
       }
     });
     return stops;
@@ -328,7 +332,7 @@
     let volume = 0;
     for (const cu of customers) {
       const c = categories[cu[2]];
-      if (c && (!opts.enabled || opts.enabled[cu[2]] !== false)) volume += c.eup_per_day;
+      if (c && (!opts.enabled || opts.enabled[cu[2]] !== false)) volume += c.eup_per_day * custFactor(cu);
     }
     volume *= P.demand_factor;
     const ends = new Map();
