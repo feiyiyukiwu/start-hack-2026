@@ -86,3 +86,14 @@ lm_bundling,1,0/1,"Model switch (routed mode)","1 = CST hub bundles all shippers
 demand_factor,1,factor,"Our assumption (lever)","routed: scales every customer's daily demand (volume sensitivity); 1 = customer_categories.csv"
 wage_factor,1,factor,"Our assumption (lever)","routed: scales driver and hub-staff wages (driver share of the CST hourly rates = staff_cost_chf_h); CST handling rates per EUP are left unchanged"
 bundling_even_split,0,0/1,"Model switch (routed mode)","bundling off: 0 = address overlap (address_overlap_share of each shipper's addresses also served by the others; the rest by one shipper only), 1 = even split upper bound (every shipper serves every customer)"
+fleet_start_h,5,clock h,"Team decision (2026-12-05): morning tours leave the hub at 05:00",fleet sizing (src/fleet.py): same as the end of the HGV night ban (CST hgv_night_ban_end_h)
+fleet_hgv_travel_factor,1.2,factor,"Our assumption: trucks over 3.5 t are slower in Kreis 4/5 side streets (turning, narrow lanes)",fleet sizing: multiplies road-network drive time for HGV only; test 1.0-1.4
+fleet_hgv_stop_extra_min,5,min per stop,"Our assumption: extra parking and manoeuvring time for a truck at the kerb",fleet sizing: HGV only
+fleet_max_per_type,30,vehicles,"Our assumption (solver setting)",fleet sizing: most vehicles of one type the solver may use
+fleet_ring_split_min,0,min,"Model switch (team idea: big vehicles near the hub, small ones far away)",fleet sizing: 0 = off; else customers within this drive time go to big vehicles first in the circle start solution
+fleet_vehicle_fixed_chf_day,0,CHF per vehicle and day,"Our assumption: CST hourly rates already include the vehicle fixed cost (ASTAG basis, 2000 h/y)",fleet sizing: raise it to penalise extra vehicles that only drive in the morning
+fleet_max_stops,60,stops,"Our assumption (solver setting)",fleet demo: only the stops nearest the hub are kept so the demo solves in seconds
+fleet_min_paid_h,2,h per vehicle used,"Our assumption: a driver or rider hired for the morning is paid at least for the 05:00-07:00 delivery window",fleet sizing: without it many tiny one-stop trips look cheap; test 0-4 h
+routing_detour_factor,1.3,factor,"Our assumption; urban road circuity (road km / straight-line km) is about 1.2-1.4 in published studies (e.g. Boscoe, Henry & Zdeb 2012)","website only: in-browser tours use straight-line distance times this factor; the Python routing uses the OSM road graph instead"
+consolidation_hub_lat,47.3133,deg,"Our assumption; CST public route plan names Härkingen (SO) as the first consolidation hub, coordinates from OSM","website map only: start of the symbolic funicular line"
+consolidation_hub_lon,7.8189,deg,"Our assumption; CST public route plan names Härkingen (SO) as the first consolidation hub, coordinates from OSM","website map only: start of the symbolic funicular line"

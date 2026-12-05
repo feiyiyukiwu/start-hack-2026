@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CST model tests</title>
+<style>
+  body { font: 14px/1.5 ui-monospace, Consolas, monospace; background: #0F1724; color: #D7E0EC; padding: 24px; }
+  .pass { color: #3DD6A0; } .fail { color: #FF6B6B; font-weight: bold; }
+  h1 { font-family: system-ui, sans-serif; color: #fff; }
+</style>
+</head>
+<body>
+<h1>Cost model golden-value tests</h1>
+<p>Expected numbers: Prototype/tests/test_costmodel.py (team sheet "CST vs Road TCO Model").</p>
+<div id="summary"></div>
+<pre id="out"></pre>
+<script src="js/data/params.js"></script>
+<script src="js/data/geo.js"></script>
+<script src="js/model.js"></script>
+<script src="js/routing.js"></script>
+<script>
+  const D = window.CST_DATA;
+  const PARAMS = Object.fromEntries(Object.entries(D.params).map(([k, p]) => [k, p.value]));
+  const run = (ov, sc) => CSTModel.evaluate(PARAMS, D.vehicles, sc || {}, ov || {});
+  const lines = []; let pass = 0, fail = 0;
+  function near(label, got, want, tol = 0.006) {
+    const ok = typeof got === "number" && Math.abs(got - want) <= tol;
+    ok ? pass++ : fail++;
+    lines.push(`<span class="${ok ? "pass" : "fail"}">${ok ? "PASS" : "FAIL"}</span> ${label}: got ${typeof got === "number" ? got.toFixed(4) : got}, want ${want}`);
+  }
+  function truthy(label, cond) {
+    cond ? pass++ : fail++;
+    lines.push(`<span class="${cond ? "pass" : "fail"}">${cond ? "PASS" : "FAIL"}</span> ${label}`);
+  }
+
+  const r = run();
+  near("road cost", r.road_cost, 59.63); near("CST cost", r.cst_cost, 57.45);
+  near("M_max", r.m_max, 12.18); near("saving", r.saving, 2.18);
+  truthy("verdict CST cheaper", r.verdict === "CST cheaper");
+  near("road transport", r.road_breakdown["Road transport (truck tour)"], 51.18);
+  for (const [n, v] of Object.entries({ "Unloading CST container": 7.67, "Distribution hub space": 1.18,
+      "Distribution hub fixed operations": 0.26, "Last-mile tour": 21.77, "Charging infrastructure": 0.35 })) near(n, r.cst_breakdown[n], v);
+  near("CST breakdown sums to cost", Object.values(r.cst_breakdown).reduce((a, b) => a + b), r.cst_cost, 1e-9);
+  near("road breakdown sums to cost", Object.values(r.road_breakdown).reduce((a, b) => a + b), r.road_cost, 1e-9);
+  near("road tours", r.road_tours_per_day, 143, 0); near("LM tours", r.lm_tours_per_day, 800, 0); near("LM vehicles", r.lm_vehicles, 60, 0);
+  near("road utilisation", r.road_utilisation, 0.933, 0.0005);
+  near("road lead h", r.road_lead_time_h, 2.59); near("CST lead h", r.cst_lead_time_h, 2.69);
+  near("road last drop", r.road_last_drop_clock_h, 8.39); near("CST last drop", r.cst_last_drop_clock_h, 4.62);
+  truthy("road misses 07:00", r.checks["Road meets pre-07:00 window"] === "Misses 07:00");
+  truthy("CST meets 07:00", r.checks["CST meets pre-07:00 window"] === "OK");
+  near("annual saving", r.annual_saving, 1136174.25, 1); near("hub staff h", r.hub_staff_hours_per_day, 300, 1e-6);
+
+  const sens = [
+    ["drop 1", { drop_size_eup: 1 }, null, 69.89, 62.83, 7.06],
+    ["drop 3", { drop_size_eup: 3 }, null, 53.93, 47.45, 6.49],
+    ["drop 10", { drop_size_eup: 10 }, null, 64.46, 47.45, 17.01],
+    ["volume 50", { daily_volume_per_shipper: 50 }, null, 60.94, 49.33, 11.61],
+    ["N = 1", { shippers_bundled: 1 }, null, 59.72, 52.82, 6.90],
+    ["stop distance 4 km", { stop_distance_override_km: 4 }, null, 72.10, 47.45, 24.65],
+    ["LM truck 18 t diesel", null, { lm_vehicle: "Truck 18 t, diesel" }, 59.63, 43.68, 15.95],
+    ["LM e-cargo bike", null, { lm_vehicle: "E-cargo bike" }, 59.63, 75.58, -15.95],
+    ["city edge hub", null, { hub_location: "City edge" }, 59.63, 62.50, -2.87],
+    ["handling 3.25", { handling_cost_chf_per_step: 3.25 }, null, 55.38, 34.69, 20.69],
+    ["staff 30", { staff_cost_chf_h: 30 }, null, 59.63, 47.42, 12.22],
+  ];
+  for (const [label, ov, sc, road, excl, mmax] of sens) {
+    const s = run(ov, sc);
+    near(label + " road", s.road_cost, road); near(label + " CST excl M", s.cst_cost_excl_main_haul, excl); near(label + " M_max", s.m_max, mmax);
+  }
+
+  // odd input never throws
+  truthy("volume 0 -> readable error", run({ daily_volume_per_shipper: 0 }).ok === false);
+  const two = run({ drop_size_eup: -1, vehicle_utilisation: 5 });
+  truthy("several problems together", !two.ok && two.errors.join().includes("drop_size_eup") && two.errors.join().includes("vehicle_utilisation"));
+  truthy("unknown vehicle", run({}, { lm_vehicle: "Hovercraft" }).ok === false);
+  truthy("unknown hub", run({}, { hub_location: "Moon" }).ok === false);
+  truthy("NaN input", run({ drop_size_eup: NaN }).ok === false);
+  for (const ov of [{ daily_volume_per_shipper: 1e9 }, { drop_size_eup: 1e6 }, { shippers_bundled: 500 }, { service_area_km2: 1e-6 }, { vehicle_utilisation: 0.01 }]) {
+    const x = run(ov);
+    truthy("extreme " + JSON.stringify(ov) + " does not crash", x.ok ? x.road_cost === x.road_cost : Array.isArray(x.errors));
+  }
+  truthy("night overlap 4-6 = 2 h", CSTModel.nightOverlapH(4, 3, 23, 6) === 2);
+
+  // routed mode smoke test
+  if (window.CSTRouting) {
+    const t0 = performance.now();
+    const plan = CSTRouting.planDay(PARAMS, D.vehicles["Delivery van 3.5 t, electric"], D.customers, D.categories, { hub: "inner" });
+    const ms = performance.now() - t0;
+    truthy(`routing ok (${ms.toFixed(0)} ms, ${plan.totals.tours} tours, ${plan.totals.vehicles} vehicles, ${plan.totals.pallets.toFixed(1)} EUP)`, plan.ok && plan.totals.pallets > 0);
+    const rr = CSTRouting.priceRouted(PARAMS, D.vehicles, { lm_vehicle: "Delivery van 3.5 t, electric" }, {}, plan);
+    truthy(`routed price ok: road ${rr.ok && rr.road_cost.toFixed(2)}, CST ${rr.ok && rr.cst_cost.toFixed(2)}, M_max ${rr.ok && rr.m_max.toFixed(2)}`, rr.ok);
+  }
+
+  document.getElementById("out").innerHTML = lines.join("\n");
+  document.getElementById("summary").innerHTML = `<h2 class="${fail ? "fail" : "pass"}">${pass} passed, ${fail} failed</h2>`;
+  document.title = `${fail ? "FAIL" : "PASS"} ${pass}/${pass + fail}`;
+</script>
+</body>
+</html>
