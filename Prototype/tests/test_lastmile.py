@@ -29,9 +29,9 @@ CATS = {"restaurant": Category("restaurant", "gastronomy", 0.5, 4, 7, "test"),
 class CustomerTest(unittest.TestCase):
     def test_categories_need_a_source(self):
         path = Path(tempfile.mkdtemp()) / "cats.csv"
-        path.write_text("category,group,eup_per_day,window_start_h,window_end_h,source,note\n"
-                        "bar,gastronomy,0.5,4,7,,\n", encoding="utf-8")
-        with self.assertRaises(ValueError):
+        path.write_text("category,group,eup_per_day,window_start_h,window_end_h,weight_kg,chilled_share,source,note\n"
+                        "bar,gastronomy,0.5,4,7,300,0.1,,\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "no source"):
             load_categories(path)
 
     def test_shipped_categories_load(self):
@@ -49,6 +49,22 @@ class CustomerTest(unittest.TestCase):
         self.assertAlmostEqual(sum(s.eup for s in daily), sum(s.eup for s in every3))
         with self.assertRaises(ValueError):
             build_stops(cs, CATS, 0.5)
+
+
+class NightAndMixTest(unittest.TestCase):
+    def test_night_overlap(self):
+        from src.costmodel import night_overlap_h
+        self.assertAlmostEqual(night_overlap_h(4, 4), 2)  # 04:00-08:00 -> 04-06
+        self.assertAlmostEqual(night_overlap_h(22, 2), 1)  # 22:00-24:00 -> 23-24
+        self.assertAlmostEqual(night_overlap_h(7, 8), 0)
+        self.assertAlmostEqual(night_overlap_h(5, 0), 0)
+
+    def test_demand_mix(self):
+        from src.customers import demand_mix
+        cats = {"a": Category("a", "g", 1, 4, 7, "t", "", 200, 0.0), "b": Category("b", "g", 3, 4, 7, "t", "", 400, 1.0)}
+        w, c = demand_mix([Customer("1", "x", "a", 47, 8), Customer("2", "y", "b", 47, 8)], cats)
+        self.assertAlmostEqual(w, 350)
+        self.assertAlmostEqual(c, 0.75)
 
 
 class CapacityTest(unittest.TestCase):
@@ -118,19 +134,45 @@ class CostHookTest(unittest.TestCase):
         self.assertAlmostEqual(evaluate(PARAMS, VEHICLES).cst_cost_excl_main_haul, 47.45, delta=0.006)
 
     def test_routed_last_mile_is_km_plus_vehicle_plus_driver_plus_surcharges(self):
-        R = totals()
+        R = totals(driver_night_h=120)
         r = evaluate(PARAMS, VEHICLES, Scenario(), lastmile=R)
         v, g = VEHICLES[VAN], PARAMS.__getitem__
         staff = g("staff_cost_chf_h")
         base = R.km * v.variable_chf_km + R.vehicle_h * (v.fixed_chf_h - staff) + R.driver_h * staff
         pct = g("congestion_surcharge") * g("switch_congestion")
-        off = g("switch_offhours") * g("offhours_surcharge_share") * v.fixed_chf_h * R.pre_deadline_vehicle_h
         chil = g("switch_chilled") * g("chilled_vehicle_surcharge") * g("share_groceries_chilled") * base
-        expected = (base * (1 + pct) + off + chil) / R.pallets
+        expected = (base * (1 + pct) + chil) / R.pallets
         got = sum(x for k, x in r.cst_breakdown.items() if k.startswith("Last-mile"))
         self.assertAlmostEqual(got, expected, places=6)
+        # off-hours: driver night premium (ArG 25%) on driver hours 23:00-06:00 only
+        self.assertAlmostEqual(r.cst_breakdown["Off-hours"],
+                               g("night_premium_share") * staff * R.driver_night_h / R.pallets, places=6)
+        self.assertIn("Off-hours", r.road_breakdown)
         self.assertEqual(r.lm_vehicles, 80)
         self.assertEqual(r.lastmile_mode, "routed")
+
+    def test_offhours_switch_keeps_the_sheet_method(self):
+        R = totals()
+        r = evaluate(PARAMS, VEHICLES, Scenario(), {"switch_night_premium": 0}, lastmile=R)
+        g = PARAMS.__getitem__
+        off = g("switch_offhours") * g("offhours_surcharge_share") * VEHICLES[VAN].fixed_chf_h * R.pre_deadline_vehicle_h
+        self.assertAlmostEqual(r.cst_breakdown["Off-hours"], off / R.pallets, places=6)
+        night = evaluate(PARAMS, VEHICLES, Scenario(), lastmile=R)
+        self.assertGreater(r.road_breakdown["Off-hours"], night.road_breakdown["Off-hours"])
+        # the road total is the same tour either way apart from the off-hours line
+        self.assertAlmostEqual(r.road_cost - r.road_breakdown["Off-hours"],
+                               night.road_cost - night.road_breakdown["Off-hours"], places=6)
+
+    def test_formula_mode_has_no_separate_offhours_line(self):
+        r = evaluate(PARAMS, VEHICLES)
+        self.assertNotIn("Off-hours", r.road_breakdown)
+        self.assertNotIn("Off-hours", r.cst_breakdown)
+
+    def test_routed_mix_sets_weight_and_chilled_share(self):
+        light = evaluate(PARAMS, VEHICLES, Scenario(), lastmile=totals(avg_weight_kg=200, chilled_share=0.1))
+        heavy = evaluate(PARAMS, VEHICLES, Scenario(), lastmile=totals(avg_weight_kg=450, chilled_share=0.9))
+        self.assertEqual(light.avg_weight_kg, 200)
+        self.assertGreater(heavy.cst_breakdown["Distribution hub cooling"], light.cst_breakdown["Distribution hub cooling"])
 
     def test_driver_hours_are_not_double_counted(self):
         # when driver hours equal vehicle hours, cost equals the CST all-in hourly rate

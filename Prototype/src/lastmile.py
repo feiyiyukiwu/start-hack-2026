@@ -20,8 +20,8 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .costmodel import InputError, average_weight_kg
-from .customers import Category, Customer, Stop, build_stops
+from .costmodel import InputError, night_overlap_h
+from .customers import Category, Customer, Stop, build_stops, demand_mix
 from .roadnet import RoadNet, haversine_m
 from .routing import TimedSolution, TimedTour, solve_vrp_tw
 from .scenario import ROADS_FILE
@@ -56,6 +56,9 @@ class RoutedTotals:
     mean_lead_h: float  # pallet-weighted: start of loading at the hub to delivery
     last_delivery_h: float  # clock time of the last delivery
     capacity_eup: float
+    avg_weight_kg: float = 0.0  # from the customer mix (customer_categories.csv)
+    chilled_share: float = 0.0  # from the customer mix
+    driver_night_h: float = 0.0  # paid driver hours inside the legal night (night_start_h..night_end_h)
     unserved_stops: int = 0
     unserved_eup: float = 0.0
     split_stops: int = 0
@@ -272,7 +275,9 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
 
     warnings: List[str] = []
     step = P["capacity_rounding_step_eup"]
-    avg_w = average_weight_kg(P)
+    avg_w, chilled = demand_mix(customers, categories)  # routed mode: weight from the real customer mix
+    if avg_w <= 0:
+        raise InputError("no customer has demand > 0 (check customer_categories.csv)")
     cap = capacity_units(vehicle, step, avg_w)
     if cap < 1:
         raise InputError(f"{vehicle.name} cannot carry one {step:g}-EUP unit at {avg_w:.0f} kg/EUP")
@@ -358,7 +363,10 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
         vehicle_h=(sum(t.duration_min for t in sol.tours) + sum(load_min)) / 60,
         driver_h=sum(max(s.end_min - s.start_min, min_shift) for s in shifts) / 60, pre_deadline_vehicle_h=pre / 60,
         mean_lead_h=pallet_min / delivered / 60 if delivered else 0.0, last_delivery_h=last / 60,
-        capacity_eup=cap * step, unserved_stops=len(unserved), unserved_eup=sum(s.eup for s in unserved),
+        capacity_eup=cap * step, avg_weight_kg=avg_w, chilled_share=chilled,
+        driver_night_h=sum(night_overlap_h(s.start_min / 60, max(s.end_min - s.start_min, min_shift) / 60,
+                                           P.get("night_start_h", 23), P.get("night_end_h", 6)) for s in shifts),
+        unserved_stops=len(unserved), unserved_eup=sum(s.eup for s in unserved),
         split_stops=n_split,
     )
     return RoutedPlan(totals, sol.tours, nodes, unserved, hub_snap, warnings)

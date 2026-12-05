@@ -1,14 +1,14 @@
-category,group,eup_per_day,window_start_h,window_end_h,source,note
-restaurant,gastronomy,0.5,4,7,"Our assumption (team estimate; typical city restaurant gets several supplier drops a day, bundled to ~1 roll container)",before 07:00 so goods are in before kitchen prep; 0.5 EUP = 1 roll container
-cafe,gastronomy,0.5,4,7,"Our assumption (team estimate; dairy, bakery goods, drinks)",before 07:00 opening
-bar,gastronomy,0.5,4,7,"Our assumption (team estimate; drinks crates dominate)",delivered while closed; before 07:00 like all gastronomy
-pub,gastronomy,0.5,4,7,"Our assumption (team estimate; same as bar)",
-fast_food,gastronomy,0.5,4,7,"Our assumption (team estimate; frozen and dry goods)",before 07:00 like all gastronomy
-bakery,gastronomy,0.5,4,7,"Our assumption (team estimate; flour, dairy, packaging)",production starts early; brief: gastronomy and bakery before 07:00
-supermarket,retail,4,5,9,"Our assumption (team estimate; urban Coop/Migros City store ~300-800 m2 restocks a few pallets a day)",before and just after 08:00 opening; backroom receiving
-convenience,retail,1,5,10,"Our assumption (team estimate; Avec/Migrolino-size store, 1 pallet incl. chilled)",before the morning rush ends
-kiosk,retail,0.5,5,9,"Our assumption (team estimate; newspapers handled separately, 1 roll container of food and drinks)",
-butcher,retail,0.5,5,9,"Our assumption (team estimate; chilled meat in 1 roll container)",before opening
-greengrocer,retail,1,5,9,"Our assumption (team estimate; fresh produce from the wholesale market)",before opening
-deli,retail,0.5,5,9,"Our assumption (team estimate; small speciality shop)",before opening
-beverages,retail,1.5,6,11,"Our assumption (team estimate; drinks are heavy and pallet-bound)",drinks shop accepts deliveries mid-morning
+category,group,eup_per_day,window_start_h,window_end_h,weight_kg,chilled_share,source,note
+restaurant,gastronomy,0.5,4,7,250,0.4,"Our assumption (team estimate; typical city restaurant gets several supplier drops a day, bundled to ~1 roll container)","before 07:00 so goods are in before kitchen prep; 0.5 EUP = 1 roll container; weight/chilled: mixed fresh/dry food, ~40% chilled"
+cafe,gastronomy,0.5,4,7,200,0.4,"Our assumption (team estimate; dairy, bakery goods, drinks)","before 07:00 opening; weight/chilled: dairy and pastries are light, ~40% chilled"
+bar,gastronomy,0.5,4,7,300,0.1,Our assumption (team estimate; drinks crates dominate),"delivered while closed; before 07:00 like all gastronomy; weight/chilled: drinks crates are heavy, little chilled"
+pub,gastronomy,0.5,4,7,300,0.1,Our assumption (team estimate; same as bar),"weight/chilled: drinks crates, little chilled"
+fast_food,gastronomy,0.5,4,7,250,0.5,Our assumption (team estimate; frozen and dry goods),before 07:00 like all gastronomy; weight/chilled: frozen and chilled share high
+bakery,gastronomy,0.5,4,7,350,0.3,"Our assumption (team estimate; flour, dairy, packaging)",production starts early; brief: gastronomy and bakery before 07:00; weight/chilled: flour and sugar sacks are dense; dairy chilled
+supermarket,retail,4,5,9,350,0.3,Our assumption (team estimate; urban Coop/Migros City store ~300-800 m2 restocks a few pallets a day),before and just after 08:00 opening; backroom receiving; weight/chilled: same as sheet groceries; ~30% chilled/fresh
+convenience,retail,1,5,10,300,0.35,"Our assumption (team estimate; Avec/Migrolino-size store, 1 pallet incl. chilled)",before the morning rush ends; weight/chilled: drinks plus chilled snacks
+kiosk,retail,0.5,5,9,200,0.2,"Our assumption (team estimate; newspapers handled separately, 1 roll container of food and drinks)",weight/chilled: light packaged goods
+butcher,retail,0.5,5,9,300,0.9,Our assumption (team estimate; chilled meat in 1 roll container),before opening; weight/chilled: almost all chilled meat
+greengrocer,retail,1,5,9,250,0.6,Our assumption (team estimate; fresh produce from the wholesale market),"before opening; weight/chilled: fresh produce, partly cooled"
+deli,retail,0.5,5,9,250,0.5,Our assumption (team estimate; small speciality shop),"before opening; weight/chilled: cheese, cured meat, ready meals"
+beverages,retail,1.5,6,11,450,0.05,Our assumption (team estimate; drinks are heavy and pallet-bound),drinks shop accepts deliveries mid-morning; weight/chilled: drinks pallets are the heaviest

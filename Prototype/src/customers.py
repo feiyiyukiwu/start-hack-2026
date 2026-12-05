@@ -27,7 +27,8 @@ CUSTOMER_TAGS: Dict[str, set] = {
     "amenity": {"restaurant", "cafe", "bar", "fast_food", "pub"},
     "shop": {"bakery", "supermarket", "convenience", "butcher", "greengrocer", "deli", "beverages", "kiosk"},
 }
-CATEGORY_COLUMNS = ["category", "group", "eup_per_day", "window_start_h", "window_end_h", "source", "note"]
+CATEGORY_COLUMNS = ["category", "group", "eup_per_day", "window_start_h", "window_end_h",
+                    "weight_kg", "chilled_share", "source", "note"]
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,8 @@ class Category:
     window_end_h: float
     source: str
     note: str = ""
+    weight_kg: float = 300.0  # per EUP
+    chilled_share: float = 0.0  # share of this category's pallets that are chilled
 
 
 @dataclass(frozen=True)
@@ -99,11 +102,14 @@ def load_categories(path: Path = CATEGORIES_FILE) -> Dict[str, Category]:
                 raise ValueError(f"{path}:{line}: category {name!r} has no source")
             try:
                 eup, a, b = float(r["eup_per_day"]), float(r["window_start_h"]), float(r["window_end_h"])
+                wkg, chill = float(r["weight_kg"]), float(r["chilled_share"])
             except ValueError:
                 raise ValueError(f"{path}:{line}: category {name!r} has a non-numeric value")
-            if eup < 0 or not 0 <= a < b <= 24:
-                raise ValueError(f"{path}:{line}: category {name!r}: need eup_per_day >= 0 and 0 <= start < end <= 24")
-            cats[name] = Category(name, r["group"].strip(), eup, a, b, r["source"].strip(), r["note"].strip())
+            if eup < 0 or not 0 <= a < b <= 24 or wkg <= 0 or not 0 <= chill <= 1:
+                raise ValueError(f"{path}:{line}: category {name!r}: need eup_per_day >= 0, 0 <= start < end <= 24, "
+                                 "weight_kg > 0 and 0 <= chilled_share <= 1")
+            cats[name] = Category(name, r["group"].strip(), eup, a, b, r["source"].strip(), r["note"].strip(),
+                                  wkg, chill)
     return cats
 
 
@@ -156,3 +162,16 @@ def district_area_km2(slug: str = DEFAULT_DISTRICT) -> float:
         for poly in polys:
             total += ring_area(poly[0]) - sum(ring_area(h) for h in poly[1:])
     return total
+
+
+def demand_mix(customers: Sequence[Customer], categories: Mapping[str, Category]):
+    """Demand-weighted average pallet weight (kg/EUP) and chilled share of the district's customers."""
+    tot = w = c = 0.0
+    for cu in customers:
+        cat = categories.get(cu.category)
+        if cat is None or cat.eup_per_day <= 0:
+            continue
+        tot += cat.eup_per_day
+        w += cat.eup_per_day * cat.weight_kg
+        c += cat.eup_per_day * cat.chilled_share
+    return (w / tot, c / tot) if tot else (0.0, 0.0)

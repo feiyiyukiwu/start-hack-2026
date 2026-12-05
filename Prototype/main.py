@@ -17,7 +17,6 @@ from src.lastmile import plan_last_mile
 from src.params import load_params
 from src.vehicles import load_vehicles
 
-EDGE_HUB = (47.3915, 8.4886)  # Zurich Altstetten, city edge (same placeholder as the old routing demo)
 LM_VEHICLES = ["Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"]
 
 
@@ -136,7 +135,7 @@ def print_comparison(params, vehicles, scenario, routed_result, dist) -> None:
             ("CST lead time h", "cst_lead_time_h", "{:.2f}"),
             ("road CHF/pallet", "road_cost", "{:.2f}"), ("CST excl. M CHF/pallet", "cst_cost_excl_main_haul", "{:.2f}"),
             ("M_max CHF/pallet", "m_max", "{:.2f}")]
-    lm = lambda r: sum(v for k, v in r.cst_breakdown.items() if k.startswith("Last-mile"))
+    lm = lambda r: sum(v for k, v in r.cst_breakdown.items() if k.startswith("Last-mile") or k == "Off-hours")
     print("\n== Formula vs routed last mile ==")
     print(f"{'':<32} {'formula, sheet':>15} {'formula, district':>18} {'routed, district':>17}")
     print(f"{'last mile CHF/pallet':<32} {lm(sheet):>15.2f} {lm(formula):>18.2f} {lm(routed_result):>17.2f}")
@@ -151,6 +150,7 @@ def print_comparison(params, vehicles, scenario, routed_result, dist) -> None:
 
 
 def print_routed_sensitivity(rt: Routed, base_scale, base_hub, limit) -> None:
+    P = rt.params
     print(f"\n== Sensitivity (routed, {limit:g} s solver each): CHF/pallet ==")
     print(f"{'drop scale':>10} {'EUP/stop':>9} {'stops':>6} {'tours':>6} {'veh':>5} {'road':>8} {'CST excl M':>11} {'M_max':>8}")
     for f in (1, 2, 3, 5, 10):
@@ -167,11 +167,11 @@ def print_routed_sensitivity(rt: Routed, base_scale, base_hub, limit) -> None:
         print(f"{v:<32} {t.tours:>6} {t.vehicles:>5} {t.stops_per_tour:>10.1f} {t.km_per_pallet:>7.2f} "
               f"{r.cst_cost_excl_main_haul:>11.2f} {r.m_max:>8.2f}{flag}")
     print("Hub position:")
-    for label, loc, hub in (("Pfingstweid (inner city)", "Inner city", base_hub),
-                            ("Altstetten (city edge)", "City edge", EDGE_HUB)):
+    for label, loc, hub in (("Pfingstweidstrasse 31 (inner)", "Inner city", (P["hub_lat"], P["hub_lon"])),
+                            ("Altstetten station (edge)", "City edge", (P["hub_edge_lat"], P["hub_edge_lon"]))):
         r, p, _ = rt.run(drop_scale=base_scale, hub=hub, time_limit=limit,
                          scenario=dataclasses.replace(rt.scenario, hub_location=loc))
-        print(f"  {label:<26} km/pallet {p.totals.km_per_pallet:>5.2f}  CST excl M {r.cst_cost_excl_main_haul:>6.2f}  "
+        print(f"  {label:<30} km/pallet {p.totals.km_per_pallet:>5.2f}  CST excl M {r.cst_cost_excl_main_haul:>6.2f}  "
               f"M_max {r.m_max:>6.2f}  {r.verdict}")
 
 
@@ -185,6 +185,8 @@ def parse_args(argv):
     ap.add_argument("--district", default=DEFAULT_DISTRICT, help="customer cache slug (default kreis4_5)")
     ap.add_argument("--time-limit", type=float, help="solver seconds for the main routed run")
     ap.add_argument("--quick", action="store_true", help="skip the routed sensitivity runs")
+    ap.add_argument("--offhours", choices=["night-premium", "citytrans"],
+                    help="routed off-hours method (default: switch_night_premium in assumptions.csv)")
     return ap.parse_args(argv)
 
 
@@ -200,6 +202,8 @@ def main(argv=None) -> None:
     if args.params:
         print_params(loaded)
     params = {n: p.value for n, p in loaded.items()}
+    if args.offhours:
+        params["switch_night_premium"] = 1.0 if args.offhours == "night-premium" else 0.0
     vehicles, scenario = load_vehicles(), Scenario()
     if args.vehicle:
         scenario = dataclasses.replace(scenario, lm_vehicle=args.vehicle)
@@ -231,6 +235,13 @@ def main(argv=None) -> None:
                   f"demand {plan.totals.volume_eup:g} EUP/day (sum of customer_categories.csv); "
                   f"hub {hub[0]:.4f},{hub[1]:.4f}; routed in {time.time() - t0:.1f} s")
             print_costs(result, scenario)
+            print("Off-hours line: " + (
+                f"driver night premium {params['night_premium_share']:.0%} (ArG) on driver hours "
+                f"{params['night_start_h']:02.0f}:00-{params['night_end_h']:02.0f}:00 "
+                f"({plan.totals.driver_night_h:.1f} h CST)" if params["switch_night_premium"] == 1 else
+                f"Citytrans surcharge {params['offhours_surcharge_share']:.0%} of the full hourly rate before 07:00 (sheet method)")
+                  + f" | pallet mix: {plan.totals.avg_weight_kg:.0f} kg/EUP, {plan.totals.chilled_share:.0%} chilled "
+                    "(customer_categories.csv)")
             print_tours(plan)
             print_comparison(params, vehicles, scenario, result, dist)
             if not args.quick:
