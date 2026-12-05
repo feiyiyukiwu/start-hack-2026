@@ -79,12 +79,12 @@ foreach ($r in (Read-Rows (Join-Path $repo 'Prototype\data\vehicle_assumptions.c
         $h = if ($r.fixed_chf_h.Trim()) { To-Num $r.fixed_chf_h $name } else { 0 }
         $rateOrigin = 'ASSUMPTION'; $rateSource = $r.source
     }
-    [void]$sb.AppendLine(('  {0}: {{ name: {0}, payload_t: {1}, variable_chf_km: {2}, fixed_chf_h: {3}, floor_eup: {4}, floor_roll_containers: {5}, city_kmh: {6}, diesel: {7}, congestion: {8}, electric: {9}, hgv: {10}, rate_origin: "{11}", rate_source: {12}, source: {13}, note: {14} }},' -f `
+    [void]$sb.AppendLine(('  {0}: {{ name: {0}, payload_t: {1}, variable_chf_km: {2}, fixed_chf_h: {3}, floor_eup: {4}, floor_roll_containers: {5}, city_kmh: {6}, diesel: {7}, congestion: {8}, electric: {9}, hgv: {10}, rate_origin: "{11}", rate_source: {12}, source: {13}, note: {14}, max_kmh: {15} }},' -f `
         (Js-Str $name), (Js-Num $payload), (Js-Num $km), (Js-Num $h), (Js-Num (To-Num $r.floor_eup $name)),
         (Js-Num (To-Num $r.floor_roll_containers $name)), (Js-Num (To-Num $r.city_kmh $name)),
         ($r.diesel.Trim() -eq '1').ToString().ToLower(), ($r.congestion.Trim() -eq '1').ToString().ToLower(),
         ($r.electric.Trim() -eq '1').ToString().ToLower(), ($r.hgv.Trim() -eq '1').ToString().ToLower(),
-        $rateOrigin, (Js-Str $rateSource), (Js-Str $r.source), (Js-Str $r.note)))
+        $rateOrigin, (Js-Str $rateSource), (Js-Str $r.source), (Js-Str $r.note), (Js-Num (To-Num $r.max_kmh $name))))
 }
 foreach ($n in $cstVeh.Keys) { if (-not $seen[$n]) { throw "CST vehicle without assumptions row: $n" } }
 [void]$sb.AppendLine('};')

@@ -68,32 +68,128 @@
     box.querySelectorAll(".preset").forEach((b) => b.addEventListener("click", () => api.onPreset(b.dataset.id)));
   }
 
+  // Levers are grouped by where the number comes from, not by topic: what CST gave us, what we assumed.
+  // The topic (Demand, Costs, ...) stays as a small tag on every lever and as a filter.
+  const ORIGIN_GROUPS = [
+    { id: "origin-cst", origin: "CST", title: "Given by CST", badge: "CST", cls: "cst",
+      sub: "Values from the CST data pack and handbook. Treat them as facts; move them only to test how sensitive the result is." },
+    { id: "origin-asm", origin: "ASSUMPTION", title: "Our assumptions", badge: "ASSUMPTION", cls: "asm",
+      sub: "Our own estimates. Every one carries its reason or public source (hover the name)." },
+  ];
+  let topic = "All", query = "", expanded = { "origin-cst": true };
+
   function buildGroups(state) {
     const wrap = document.getElementById("groups");
     wrap.innerHTML = "";
     varEls = {};
+    const all = [];
     for (const g of window.CST_CONTENT.GROUPS) {
-      const det = document.createElement("details");
-      det.className = "group"; det.open = !!g.open; det.dataset.id = g.id;
-      const items = g.items.filter((it) => D().params[it.n]);
-      const nCst = items.filter((it) => D().params[it.n].origin === "CST").length;
-      det.innerHTML = `<summary><h3>${esc(g.title)}</h3><span class="meta">${items.length} variables · ${nCst} CST · ${items.length - nCst} assumptions</span><span class="chev">›</span></summary><div class="group-body"></div>`;
-      const body = det.querySelector(".group-body");
-      for (const it of items) body.appendChild(buildVar(it, state));
-      wrap.appendChild(det);
+      for (const it of g.items) if (D().params[it.n]) all.push(Object.assign({}, it, { tag: it.tag || g.tag || g.title }));
     }
-    wrap.appendChild(buildCategories(state));
+    buildTopicBar(all);
+    for (const og of ORIGIN_GROUPS) {
+      const items = all.filter((it) => D().params[it.n].origin === og.origin)
+        .sort((a, b) => (b.key ? 1 : 0) - (a.key ? 1 : 0));
+      const nKey = items.filter((it) => it.key).length;
+      const leverNames = new Set(all.map((x) => x.n));
+      const noSlider = Object.entries(D().params).filter(([k, p]) => p.origin === og.origin && !leverNames.has(k)).length;
+      const det = document.createElement("details");
+      det.className = "group origin " + og.cls; det.open = true; det.dataset.id = og.id;
+      det.innerHTML = `<summary><span class="badge ${og.cls}">${og.badge}</span><h3>${og.title}</h3>
+        <span class="meta">${items.length} variables · ${nKey} key</span><span class="chev">›</span></summary>
+        <p class="origin-sub">${og.sub}</p><div class="group-body"></div>
+        <div class="more-bar"><button class="btn ghost small" data-more="${og.id}"></button>${noSlider ? `<span class="fine">+ ${noSlider} more inputs without a slider (solver settings, coordinates, per-vehicle emission factors) are listed in the table “All inputs” at the end of the page.</span>` : ""}</div>`;
+      const body = det.querySelector(".group-body");
+      for (const it of items) {
+        const el = buildVar(it, state);
+        el.classList.toggle("key", !!it.key);
+        if (!it.key) el.classList.add("more");
+        el.dataset.tag = it.tag;
+        body.appendChild(el);
+      }
+      det.querySelector("[data-more]").addEventListener("click", () => { expanded[og.id] = !expanded[og.id]; applyFilter(); });
+      wrap.appendChild(det);
+      if (og.origin === "ASSUMPTION") wrap.appendChild(buildCategories(state));
+    }
+    wrap.appendChild(buildDataCard());
+    applyFilter();
   }
+
+  function buildTopicBar(all) {
+    const bar = document.getElementById("topic-bar");
+    if (!bar) return;
+    const tags = ["All", "Key", ...Array.from(new Set(all.map((it) => it.tag))).filter((t) => t !== "Key")];
+    bar.innerHTML = `<span class="topic-label">Show topic</span>` + tags.map((t) =>
+      `<button class="chip${t === topic ? " on" : ""}" data-t="${esc(t)}">${t === "Key" ? "★ Key levers" : esc(t)}</button>`).join("");
+    bar.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      topic = b.dataset.t;
+      bar.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      applyFilter();
+    }));
+  }
+
+  /** Our own data from public sources: shown for transparency, not adjustable as a slider. */
+  function buildDataCard() {
+    const d = D(), det = document.createElement("details");
+    det.className = "group origin pub"; det.open = true; det.dataset.id = "origin-pub";
+    const cats = {};
+    d.customers.forEach((c) => { cats[c[2]] = (cats[c[2]] || 0) + 1; });
+    const area = window.CSTRouting ? window.CSTRouting.districtAreaKm2(d.district) : 0;
+    const rs = window.CSTRoads && window.CSTRoads.stats();
+    const items = [
+      ["Customers", `${d.customers.length} points`, `Shops, restaurants and cafés in Zurich Kreis 4 and 5 from OpenStreetMap (${Object.keys(cats).length} categories). Switch categories on and off with the chips under the map. Pallets per day and delivery windows are our assumptions (table above).`],
+      ["Street network", rs ? `${rs.edges.toLocaleString("en-US")} street pieces · ${Math.round(rs.km)} km` : "not loaded", rs ? `Drivable OpenStreetMap roads around Kreis 4 and 5, with one-way streets, speed limits (maxspeed) and HGV bans where mapped. Where OSM has no speed limit, our class defaults apply (Streets & driving speed).` : "js/data/roads.js is missing: run Website/tools/build-roads.ps1."],
+      ["District", `Kreis 4 + 5 · ${area.toFixed(1)} km²`, "Administrative boundaries from OpenStreetMap; the area feeds the sheet formulas."],
+      ["Urban hubs", "2 sites", "Pfingstweidstrasse 31 (inner city) and Zurich Altstetten station (city edge): addresses geocoded with OSM Nominatim. Choosing these sites is our assumption."],
+    ];
+    det.innerHTML = `<summary><span class="badge pub">PUBLIC DATA</span><h3>Our data</h3><span class="meta">${items.length} data sets · OpenStreetMap, ODbL</span><span class="chev">›</span></summary>
+      <p class="origin-sub">Public data we collected ourselves. Not sliders: they define the map the model runs on. © OpenStreetMap contributors.</p>
+      <div class="data-grid">${items.map(([h, v, t]) => `<div class="data-item"><div class="data-h">${h}</div><b>${v}</b><p>${t}</p></div>`).join("")}</div>`;
+    return det;
+  }
+
+  function applyFilter() {
+    const q = query;
+    const searching = !!q || topic !== "All";
+    document.querySelectorAll(".group.origin:not(.pub)").forEach((g) => {
+      const open = !!expanded[g.dataset.id];
+      let shown = 0, hidden = 0;
+      g.classList.toggle("expanded", open || searching);
+      g.querySelectorAll(".var").forEach((v) => {
+        const topicHit = topic === "All" || (topic === "Key" ? v.classList.contains("key") : v.dataset.tag === topic);
+        const hit = topicHit && (!q || v.dataset.search.includes(q));
+        const collapsed = !hit || (!searching && !open && v.classList.contains("more"));
+        v.classList.toggle("hidden", collapsed);
+        if (hit) shown++;
+        if (hit && collapsed) hidden++;
+      });
+      const btn = g.querySelector("[data-more]");
+      const total = g.querySelectorAll(".var").length;
+      btn.parentElement.style.display = searching ? "none" : "";
+      btn.textContent = open ? "Show key levers only" : `Show all ${total} variables`;
+      g.style.display = searching && !shown ? "none" : "";
+      if (searching && shown) g.open = true;
+    });
+    const cats = document.querySelector('.group[data-id="cats"]');
+    if (cats) {
+      const hit = (topic === "All" || topic === "Demand") && (!q || "customer demand window category pallets".includes(q));
+      cats.style.display = hit ? "" : "none";
+    }
+    const pub = document.querySelector(".group.pub");
+    if (pub) pub.style.display = (topic === "All" && !q) ? "" : "none";
+  }
+
+  function filter(text) { query = text.trim().toLowerCase(); applyFilter(); }
 
   function buildVar(it, state) {
     const p = D().params[it.n];
     const div = document.createElement("div");
-    div.className = "var"; div.dataset.name = it.n; div.dataset.search = (it.label + " " + it.n + " " + p.origin).toLowerCase();
+    div.className = "var"; div.dataset.name = it.n; div.dataset.search = (it.label + " " + it.n + " " + p.origin + " " + (it.tag || "")).toLowerCase();
     const badge = `<span class="badge ${p.origin === "CST" ? "cst" : "asm"}">${p.origin === "CST" ? "CST" : "ASSUMPTION"}</span>`;
     const modeBadge = it.mode ? `<span class="badge mode">${it.mode === "routed" ? "MAP ROUTING" : "SHEET FORMULA"}</span>` : "";
     const unit = it.clock ? "clock h" : p.unit || "";
     if (it.kind === "switch") {
-      div.innerHTML = `<div class="var-top"><span class="var-name">${esc(it.label)}</span>${modeBadge}${badge}
+      div.innerHTML = `<div class="var-top"><span class="var-name">${esc(it.label)}</span>${it.tag ? `<span class="var-tag">${esc(it.tag)}</span>` : ""}${modeBadge}${badge}
         <button class="reset" title="Reset to base value">↺</button>
         <label class="switch"><input type="checkbox"><span></span></label></div><div class="hint"></div>`;
       const cb = div.querySelector("input");
@@ -101,7 +197,7 @@
     } else {
       const v = state.P[it.n];
       const lo = Math.min(it.min ?? 0, v), hi = Math.max(it.max ?? Math.max(1, v * 3), v);
-      div.innerHTML = `<div class="var-top"><span class="var-name">${esc(it.label)}</span>${modeBadge}${badge}
+      div.innerHTML = `<div class="var-top"><span class="var-name">${esc(it.label)}</span>${it.tag ? `<span class="var-tag">${esc(it.tag)}</span>` : ""}${modeBadge}${badge}
         <button class="reset" title="Reset to base value">↺</button></div>
         <div class="var-row"><input type="range" min="${lo}" max="${hi}" step="${it.step ?? "any"}" aria-label="${esc(it.label)}">
         <input type="number" step="any" aria-label="${esc(it.label)} value"><span class="var-unit">${esc(unit)}</span></div><div class="hint"></div>`;
@@ -128,7 +224,8 @@
     const cats = state.cats;
     const rows = Object.entries(cats).map(([n, c]) => {
       const count = D().customers.filter((cu) => cu[2] === n).length;
-      return `<tr data-cat="${n}"><td><span class="dot" style="background:${window.CSTMap.catColor(n, cats)}"></span> ${n.replace("_", " ")} <small style="color:var(--dim)">(${count} in OSM)</small></td>
+      if (!count) return "";
+      return `<tr data-cat="${n}"><td><span class="dot" style="background:${window.CSTMap.catColor(n, cats)}"></span> ${n.replace("_", " ")} <small style="color:var(--dim)">(${count} customers)</small></td>
         <td>${c.group}</td>
         <td class="num"><input type="number" step="any" data-f="eup_per_day" value="${c.eup_per_day}"></td>
         <td class="num"><input type="number" step="any" data-f="window_start_h" value="${c.window_start_h}"></td>
@@ -136,8 +233,8 @@
         <td class="num"><input type="number" step="any" data-f="weight_kg" value="${c.weight_kg}"></td>
         <td class="num"><input type="number" step="any" data-f="chilled_share" value="${c.chilled_share}"></td></tr>`;
     }).join("");
-    det.innerHTML = `<summary><h3>Customer demand & delivery windows</h3><span class="meta">${Object.keys(cats).length} categories · ASSUMPTION · map routing</span><span class="chev">›</span></summary>
-      <div style="padding:4px 20px 20px"><p class="fine" style="margin-top:0">Pallets per customer and day, and the delivery window, per OSM category (Prototype/data/customer_categories.csv). Used by the routed last mile.</p>
+    det.innerHTML = `<summary><h3>Customer demand & delivery windows</h3><span class="meta">${Object.keys(cats).filter((n) => D().customers.some((cu) => cu[2] === n)).length} categories · ASSUMPTION · map routing</span><span class="chev">›</span></summary>
+      <div style="padding:4px 20px 20px"><p class="fine" style="margin-top:0">Mean pallets per customer and day, and the delivery window, per customer category (from the project workbook; ASSUMPTION estimates). Each restaurant and branch keeps its own demand around this mean, so changing EUP/day scales the whole category. Used by the routed last mile.</p>
       <div class="table-scroll"><table class="cat-table"><thead><tr><th>Category</th><th>Group</th><th class="num">EUP/day</th><th class="num">Window from</th><th class="num">Window to</th><th class="num">kg/EUP</th><th class="num">Chilled</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     det.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => {
       const x = Number(inp.value.replace(",", "."));
@@ -150,21 +247,6 @@
       return `<span class="badge asm">ASSUMPTION</span><br>Source: ${esc(c.source)}${c.note ? "<br>Note: " + esc(c.note) : ""}`;
     }));
     return det;
-  }
-
-  function filter(q) {
-    q = q.trim().toLowerCase();
-    document.querySelectorAll(".group").forEach((g) => {
-      let any = false;
-      g.querySelectorAll(".var").forEach((v) => {
-        const hit = !q || v.dataset.search.includes(q);
-        v.classList.toggle("hidden", !hit);
-        any = any || hit;
-      });
-      if (g.dataset.id === "cats") any = !q || "customer demand window category".includes(q);
-      g.style.display = any ? "" : "none";
-      if (q && any) g.open = true;
-    });
   }
 
   /** Bring every control in line with the state. */
@@ -198,7 +280,7 @@
     document.getElementById("lmv-hint").textContent = vh(lv);
     document.getElementById("rv-hint").textContent = vh(rv);
     document.getElementById("mode-hint").textContent = state.mode === "routed"
-      ? "Tours on the 747 real customers (in-browser heuristic)" : "Team sheet density formula (golden-tested)";
+      ? `Tours on the ${D().customers.length} real customers (in-browser heuristic)` : "Team sheet density formula (golden-tested)";
     document.querySelectorAll(".preset").forEach((b) => b.classList.toggle("on", b.dataset.id === state.preset));
   }
 

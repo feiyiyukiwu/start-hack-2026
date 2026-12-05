@@ -21,6 +21,9 @@
     });
   }
 
+  const shortName = (n) => String(n).replace(/\s*\(.*$/, "");
+  const hubLabel = (h) => `${h.category === "Inner city" ? "Inner" : "Edge"} #${h.rank} · ${escapeHtml(shortName(h.name))}`;
+
   function init(opts) {
     handlers = opts || {};
     const D = window.CST_DATA;
@@ -45,15 +48,22 @@
       interactive: false,
     }).addTo(map);
     const P0 = D.params;
-    map.fitBounds(layers.district.getBounds().extend([P0.hub_edge_lat.value, P0.hub_edge_lon.value]), { paddingTopLeft: [30, 30], paddingBottomRight: [window.innerWidth > 860 ? 300 : 30, 90] });
+    const WB = D.workbook || null;
+    const hubList = WB ? WB.hubs : [];
+    let bounds = layers.district.getBounds().extend([P0.hub_edge_lat.value, P0.hub_edge_lon.value]);
+    hubList.forEach((h) => { bounds = bounds.extend([h.lat, h.lon]); });
+    map.fitBounds(bounds, { paddingTopLeft: [30, 30], paddingBottomRight: [window.innerWidth > 860 ? 300 : 30, 90] });
 
     layers.tours = L.layerGroup().addTo(map);
     layers.customers = L.layerGroup().addTo(map);
-    custMarkers = D.customers.map((c) => {
+    custMarkers = D.customers.map((c, i) => {
       const m = L.circleMarker([c[0], c[1]], {
         renderer: canvas, radius: 3.2, weight: 1, color: catColor(c[2], D.categories), fillColor: catColor(c[2], D.categories), fillOpacity: 0.85,
       });
-      m.bindTooltip(`<b>${escapeHtml(c[3] || "(no name)")}</b><br>${c[2].replace("_", " ")}`, { direction: "top" });
+      const d = WB && WB.detail[i];
+      m.bindTooltip(d
+        ? `<b>${escapeHtml(d.name)}</b><br>${escapeHtml(d.type || d.kind)} · Kreis ${d.kreis}<br>${escapeHtml(d.address)}<br>${d.eup_day} pallets/day · window ${escapeHtml(d.window || "")}`
+        : `<b>${escapeHtml(c[3] || "(no name)")}</b><br>${c[2].replace("_", " ")}`, { direction: "top" });
       m.addTo(layers.customers);
       return m;
     });
@@ -70,12 +80,18 @@
       renderer: svgR, color: "#5aa9ff", weight: 10, opacity: 0.12, interactive: false,
     }).addTo(layers.funicular);
 
-    hubMarkers["Inner city"] = L.marker([P.hub_lat.value, P.hub_lon.value], { icon: hubIcon("", "Urban hub · inner city"), zIndexOffset: 1000 })
-      .on("click", () => handlers.onHubSelect && handlers.onHubSelect("Inner city")).addTo(map);
-    hubMarkers["City edge"] = L.marker([P.hub_edge_lat.value, P.hub_edge_lon.value], { icon: hubIcon("idle", "Urban hub · city edge"), zIndexOffset: 1000 })
-      .on("click", () => handlers.onHubSelect && handlers.onHubSelect("City edge")).addTo(map);
-    hubMarkers["Inner city"].bindTooltip("Pfingstweidstrasse 31 (ASSUMPTION, geocoded OSM). Click to use this hub.", { direction: "bottom", offset: [0, 14] });
-    hubMarkers["City edge"].bindTooltip("Zurich Altstetten station (ASSUMPTION, geocoded OSM). Click to use this hub.", { direction: "bottom", offset: [0, 14] });
+    if (hubList.length) {
+      hubList.forEach((h) => {
+        hubMarkers[h.id] = L.marker([h.lat, h.lon], { icon: hubIcon("idle", hubLabel(h)), zIndexOffset: 1000 - h.rank * 10 })
+          .on("click", () => handlers.onHubSelect && handlers.onHubSelect(h.category, h.id)).addTo(map);
+        hubMarkers[h.id].bindTooltip(`<b>${escapeHtml(h.name)}</b><br>${escapeHtml(h.address)}<br>#${h.rank} ${h.category.toLowerCase()} hub in the project workbook. Click to use this hub.`, { direction: "bottom", offset: [0, 14] });
+      });
+    } else {
+      hubMarkers["Inner city"] = L.marker([P.hub_lat.value, P.hub_lon.value], { icon: hubIcon("", "Urban hub · inner city"), zIndexOffset: 1000 })
+        .on("click", () => handlers.onHubSelect && handlers.onHubSelect("Inner city")).addTo(map);
+      hubMarkers["City edge"] = L.marker([P.hub_edge_lat.value, P.hub_edge_lon.value], { icon: hubIcon("idle", "Urban hub · city edge"), zIndexOffset: 1000 })
+        .on("click", () => handlers.onHubSelect && handlers.onHubSelect("City edge")).addTo(map);
+    }
 
     vehLayer = L.layerGroup().addTo(map);
     return true;
@@ -85,14 +101,35 @@
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
+  // ---------------------------------------------------------------- tours on the streets + moving vehicles
+  let sim = null, tourLines = [], vehMarkers = [], selected = null, lastStatus = [];
+
+  function joinLegs(T) {
+    const pts = [];
+    T.legs.forEach((leg, k) => leg.pts.forEach((p, i) => { if (k === 0 || i > 0) pts.push(p); }));
+    return pts;
+  }
+
+  function vehicleIcon(id) {
+    return L.divIcon({ className: "", iconSize: [24, 24], iconAnchor: [12, 12], html: `<div class="veh">${id}</div>` });
+  }
+
   function update(state) {
     if (!map) return;
     const D = window.CST_DATA;
     const P = D.params;
     // hubs
     const active = state.hub_location;
-    hubMarkers["Inner city"].setIcon(hubIcon(active === "Inner city" ? "" : "idle", "Urban hub · inner city"));
-    hubMarkers["City edge"].setIcon(hubIcon(active === "City edge" ? "" : "idle", "Urban hub · city edge"));
+    if (D.workbook) {
+      D.workbook.hubs.forEach((h) => {
+        const on = h.category === active && (state.hubSel || {})[h.category] === h.id;
+        hubMarkers[h.id].setIcon(hubIcon(on ? "" : "idle", hubLabel(h)));
+        hubMarkers[h.id].setZIndexOffset(on ? 2000 : 1000 - h.rank * 10);
+      });
+    } else {
+      hubMarkers["Inner city"].setIcon(hubIcon(active === "Inner city" ? "" : "idle", "Urban hub · inner city"));
+      hubMarkers["City edge"].setIcon(hubIcon(active === "City edge" ? "" : "idle", "Urban hub · city edge"));
+    }
     const hubLL = active === "City edge" ? [state.P.hub_edge_lat, state.P.hub_edge_lon] : [state.P.hub_lat, state.P.hub_lon];
     const cons = [P.consolidation_hub_lat.value, P.consolidation_hub_lon.value];
     layers.funicularLine.setLatLngs([cons, hubLL]);
@@ -105,51 +142,84 @@
       custMarkers[i].setStyle({ opacity: on ? 0.9 : 0.15, fillOpacity: on ? 0.85 : 0.08 });
     });
 
-    // tours of the first fleet
+    // tours of the first fleet, drawn along the streets
     layers.tours.clearLayers();
+    vehLayer.clearLayers();
+    tourLines = []; vehMarkers = []; lastStatus = [];
     current = { plan: state.plan, deliveredAt: new Float64Array(D.customers.length).fill(Infinity), totalPallets: 0, fleet: null };
-    const plan = state.plan;
-    if (plan && plan.ok) {
-      const f = plan.fleets[0];
-      current.fleet = f;
-      for (const t of f.tours) {
-        const stopsLL = t.seq.map((i) => [f.nodes[i].lat, f.nodes[i].lon]);
-        const col = C().windowColor(f.nodes[t.seq[0]].we);
-        // faint legs to and from the hub, stronger line between the stops of the tour
-        L.polyline([plan.hub, stopsLL[0]], { renderer: canvas, color: col, weight: 1, opacity: 0.12, interactive: false }).addTo(layers.tours);
-        L.polyline([stopsLL[stopsLL.length - 1], plan.hub], { renderer: canvas, color: col, weight: 1, opacity: 0.12, interactive: false }).addTo(layers.tours);
-        if (stopsLL.length > 1) L.polyline(stopsLL, { renderer: canvas, color: col, weight: 2, opacity: 0.75, interactive: false }).addTo(layers.tours);
-        t.seq.forEach((node, k) => {
-          const cu = f.nodes[node].cust;
-          if (cu !== undefined && t.arr[k] < current.deliveredAt[cu]) current.deliveredAt[cu] = t.arr[k];
-          current.totalPallets += f.nodes[node].eup;
-        });
-      }
+    sim = window.CSTSim.build(state.plan);
+    if (selected !== null && (!sim || selected > sim.vehicles.length)) selected = null;
+    if (!sim) return;
+    current.fleet = state.plan.fleets[0];
+    for (const T of sim.tours) {
+      const line = L.polyline(joinLegs(T), { renderer: canvas, color: C().windowColor(T.window), weight: 2.2, opacity: 0.6, interactive: false });
+      line.addTo(layers.tours);
+      tourLines.push(line);
+      T.stops.forEach((s, k) => {
+        const cu = current.fleet.nodes[s.node].cust;
+        if (cu !== undefined && T.arr[k] < current.deliveredAt[cu]) current.deliveredAt[cu] = T.arr[k];
+        current.totalPallets += s.eup;
+      });
     }
+    for (const v of sim.vehicles) {
+      const m = L.marker(sim.hub, { icon: vehicleIcon(v.id), zIndexOffset: 500, riseOnHover: true, keyboard: false });
+      m.on("click", () => { if (handlers.onVehicleSelect) handlers.onVehicleSelect(v.id); });
+      m.addTo(vehLayer);
+      vehMarkers.push(m);
+    }
+    styleSelection();
+  }
+
+  function styleSelection() {
+    sim && sim.tours.forEach((T, i) => {
+      const mine = selected !== null && T.shift === selected - 1;
+      tourLines[i].setStyle(selected === null ? { weight: 2.2, opacity: 0.6 } : mine ? { weight: 4.5, opacity: 1 } : { weight: 1.5, opacity: 0.1 });
+      if (mine) tourLines[i].bringToFront();
+    });
+    vehMarkers.forEach((m, i) => {
+      const el = m.getElement && m.getElement();
+      if (el) el.classList.toggle("sel", selected === i + 1);
+      m.setZIndexOffset(selected === i + 1 ? 2000 : 500);
+    });
+  }
+
+  function select(id) {
+    selected = id === selected ? null : id;
+    styleSelection();
+    if (selected !== null && sim && map) {
+      const v = sim.vehicles[selected - 1];
+      const pts = [].concat(...v.tours.map(joinLegs));
+      if (pts.length) map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 40], paddingBottomRight: [window.innerWidth > 860 ? 300 : 40, 100], maxZoom: 16 });
+    }
+    return selected;
   }
 
   /** Vehicle positions and stats at clock minute t (first fleet). */
-  function setClock(tMin) {
-    if (!map || !current.fleet) return { onRoad: 0, delivered: 0, total: 0 };
-    const f = current.fleet, hub = current.plan.hub;
-    vehLayer.clearLayers();
+  function setClock(tMin, follow) {
+    if (!map || !sim) return { onRoad: 0, delivered: 0, total: 0, states: [] };
+    const f = current.fleet;
+    const st = window.CSTSim.states(sim, tMin);
     let onRoad = 0, delivered = 0, loading = 0;
-    const nodePos = (i) => [f.nodes[i].lat, f.nodes[i].lon];
-    for (const t of f.tours) {
-      t.seq.forEach((node, k) => { if (t.arr[k] <= tMin) delivered += f.nodes[node].eup; });
-      if (tMin >= t.depart - t.loadMin && tMin < t.depart) loading++;
-      if (tMin < t.depart || tMin > t.ret) continue;
-      onRoad++;
-      // legs: hub -> s0 -> ... -> hub, leaving each stop after its service time
-      let pos = null, prevPos = hub, prevLeave = t.depart;
-      for (let k = 0; k < t.seq.length && !pos; k++) {
-        const p = nodePos(t.seq[k]), a = t.arr[k], leave = a + t.svc[k];
-        if (tMin <= a) pos = lerp(prevPos, p, (tMin - prevLeave) / Math.max(1e-6, a - prevLeave));
-        else if (tMin <= leave) pos = p;
-        prevPos = p; prevLeave = leave;
+    for (const T of sim.tours) {
+      T.stops.forEach((s, k) => { if (T.arr[k] <= tMin) delivered += s.eup; });
+      if (tMin >= T.t0 && tMin < T.depart) loading++;
+    }
+    st.forEach((s, i) => {
+      const m = vehMarkers[i], el = m.getElement && m.getElement();
+      const moving = s.status !== "waiting" && s.status !== "idle" && s.status !== "done" && s.status !== "loading";
+      if (moving) { onRoad++; m.setLatLng(s.pos); }
+      if (!el) return;
+      el.style.display = moving ? "" : "none";
+      if (lastStatus[i] !== s.status) {
+        const inner = el.firstChild;
+        inner.className = "veh st-" + s.status + (selected === i + 1 ? " sel" : "");
+        lastStatus[i] = s.status;
       }
-      if (!pos) pos = lerp(prevPos, hub, (tMin - prevLeave) / Math.max(1e-6, t.ret - prevLeave));
-      L.circleMarker(pos, { renderer: canvas, radius: 5, color: "#ffffff", weight: 2, fillColor: C().windowColor(f.nodes[t.seq[0]].we), fillOpacity: 1, interactive: false }).addTo(vehLayer);
+      el.firstChild.style.setProperty("--c", C().windowColor(s.color));
+    });
+    if (follow && selected !== null && st[selected - 1] && st[selected - 1].status !== "done" && st[selected - 1].status !== "waiting") {
+      const p = st[selected - 1].pos;
+      if (!map.getBounds().pad(-0.25).contains(p)) map.panTo(p, { animate: true, duration: 0.4 });
     }
     // customers turn white once served
     const D = window.CST_DATA;
@@ -159,15 +229,10 @@
       const done = at <= tMin;
       custMarkers[i].setStyle({ radius: done ? 4 : 3.2, fillColor: done ? "#ffffff" : catColor(c[2], D.categories) });
     });
-    return { onRoad, loading, delivered, total: current.totalPallets, scaled: f.scaled };
-  }
-
-  function lerp(a, b, s) {
-    s = Math.max(0, Math.min(1, s));
-    return [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+    return { onRoad, loading, delivered, total: current.totalPallets, scaled: f.scaled, states: st, sim };
   }
 
   function invalidate() { if (map) map.invalidateSize(); }
 
-  window.CSTMap = { init, update, setClock, invalidate, catColor, CAT_COLORS };
+  window.CSTMap = { init, update, setClock, select, invalidate, catColor, CAT_COLORS, getSelected: () => selected };
 })();

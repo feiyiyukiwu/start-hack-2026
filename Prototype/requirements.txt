@@ -4,3 +4,5 @@ scipy==1.13.1
 ortools==9.15.6755
 # Only for tools/fetch_customers.py (rebuilding the OSM customer cache)
 osmnx==2.0.7
+# Only for tools/import_workbook.py (reads the project Excel workbook)
+openpyxl==3.1.5

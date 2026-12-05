@@ -8,24 +8,41 @@
   const ROUTE_PARAMS = ["drop_scale", "demand_factor", "shippers_bundled", "address_overlap_share", "lm_bundling", "bundling_even_split",
     "capacity_rounding_step_eup", "stop_service_fixed_min", "stop_service_min_per_eup", "loading_fixed_min", "loading_per_eup_min",
     "max_shift_h", "lm_start_h", "hgv_night_ban_end_h", "routing_detour_factor", "min_driver_shift_h", "offhours_deadline_h",
-    "night_start_h", "night_end_h", "hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon"];
+    "night_start_h", "night_end_h", "hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon",
+    "routing_use_roads", "urban_speed_factor", ...Object.keys(D.params).filter((k) => k.startsWith("speed_kmh_"))];
 
+  const WB = D.workbook || null;
+  /** Rank-1 hub of each group is the default (project workbook); rank 2 can be picked on the map or in the hub card. */
+  const defaultHubSel = () => {
+    const o = {};
+    if (WB) WB.hubs.forEach((h) => { if (h.rank === 1) o[h.category] = h.id; });
+    return o;
+  };
   const deepCats = () => JSON.parse(JSON.stringify(D.categories));
   const state = {
-    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base",
+    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(),
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
   };
   const wtp = JSON.parse(JSON.stringify(CONTENT.WTP));
   wtp.offered = wtp.services.map(() => true);
   let lastGood = null, clockMin = 240, playing = null, inputsFilter = { q: "", o: "" }, extraNotes = [];
 
+  // ---------------------------------------------------------------- street network
+  /** Fastest-route matrix between both hubs and all customers on the OSM road graph (null = roads switched off). */
+  function roadMatrix(P, vehicle) {
+    if (P.routing_use_roads !== 1 || !vehicle || !window.CSTRoads || !window.CSTRoads.available()) return null;
+    const pts = [[P.hub_lat, P.hub_lon], [P.hub_edge_lat, P.hub_edge_lon]].concat(D.customers.map((c) => [c[0], c[1]]));
+    return window.CSTRoads.matrix(P, vehicle, pts, [P.hub_lat, P.hub_lon, P.hub_edge_lat, P.hub_edge_lon].join(","));
+  }
+
   // ---------------------------------------------------------------- routing with a small cache
   const planCache = new Map();
   function getPlan(P, lmVehicle, hubLocation) {
     const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats]);
     if (planCache.has(key)) return planCache.get(key);
-    const plan = window.CSTRouting.planDay(P, D.vehicles[lmVehicle], D.customers, state.cats,
-      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled });
+    const vehicle = D.vehicles[lmVehicle];
+    const plan = window.CSTRouting.planDay(P, vehicle, D.customers, state.cats,
+      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled, roads: roadMatrix(P, vehicle) });
     planCache.set(key, plan);
     if (planCache.size > 40) planCache.delete(planCache.keys().next().value);
     return plan;
@@ -111,7 +128,10 @@
     const r = out.result;
     const errBox = document.getElementById("errors");
     window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
-    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, enabled: state.enabled, P: state.P });
+    const busy = document.getElementById("road-busy");
+    if (busy) busy.hidden = true;
+    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, P: state.P });
+    if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r);
     tick();
     if (!r.ok) {
@@ -147,25 +167,31 @@
       <div class="row">Stops · tours<b>${Math.round(T.stops)} · ${Math.round(T.tours)}</b></div>
       <div class="row">Vehicles (shifts)<b>${Math.round(T.vehicles)}</b></div>
       <div class="row">Km per pallet<b>${fmt(T.km / T.pallets)}</b></div>
+      <div class="row">Routing<b>${plan.road ? "OSM streets" : "Straight line × detour"}</b></div>
+      <div class="row">Avg. driving speed<b>${T.drive_h > 0 ? fmt(T.km / T.drive_h, 1) : "–"} km/h</b></div>
       <div class="row">Last delivery<b>${window.CSTResults.clock(T.last_delivery_h)}</b></div>
       ${r && r.ok ? `<div class="row">CST CHF / pallet<b style="color:var(--mint)">${fmt(r.cst_cost)}</b></div>` : ""}
       ${plan.fleetCount > 1 ? `<div class="row" style="color:var(--amber)">Showing shipper 1 of ${plan.fleetCount} fleets</div>` : ""}
       <div class="legend">${Object.entries(window.CSTCharts.WINDOW_COLORS).map(([e, c]) => `<div><span class="swatch" style="background:${c}"></span>tour for window until ${String(e).padStart(2, "0")}:00</div>`).join("")}
         <div><span class="dot" style="background:#fff"></span>customer served by now</div></div>`;
     document.getElementById("map-note").innerHTML = state.mode === "routed"
-      ? "Tours: in-browser heuristic (sweep per delivery window, nearest neighbour + 2-opt, shifts ≤ max shift). Distances are straight lines × detour factor, so lines on the map are not street routes. The Python prototype solves the same day with OR-Tools on the OSM road graph."
+      ? (plan.road
+        ? "Tours: in-browser heuristic (sweep per delivery window, nearest neighbour + 2-opt on drive time, shifts ≤ max shift). Every leg is the fastest route on the OpenStreetMap street network: one-way streets, speed limits (or our class defaults where OSM has none), the vehicle's top speed and an urban traffic factor. Numbers on the vehicles are driver shifts."
+        : "Tours: in-browser heuristic. Street routing is switched off, so distances are straight lines × detour factor and the lines on the map are not street routes.")
       : "The cost now uses the sheet formula; the tours on the map are the routed plan for the same settings, shown for illustration.";
   }
 
   // ---------------------------------------------------------------- clock / animation
+  let simSpeed = 40; // simulated minutes per real second
   function tick() {
-    const s = window.CSTMap.setClock(clockMin);
+    const s = window.CSTMap.setClock(clockMin, playing !== null);
     document.getElementById("clock-label").textContent = window.CSTResults.clock(clockMin / 60);
     document.getElementById("clock").value = clockMin;
     const pct = s.total ? s.delivered / s.total * 100 : 0;
     document.getElementById("clock-stats").innerHTML = s.total
       ? `<b>${s.onRoad}</b> on the road · <b>${s.loading}</b> loading at the hub · <b>${s.delivered.toFixed(1)}</b> / ${s.total.toFixed(1)} pallets delivered (${pct.toFixed(0)} %)${s.scaled ? ` · per shipper` : ""}`
       : "";
+    if (window.CSTFleet) window.CSTFleet.render(s.states || [], s.sim, clockMin);
     const g = document.getElementById("gantt");
     if (g) window.CSTCharts.moveGanttClock(g, clockMin);
   }
@@ -175,22 +201,44 @@
     if (clockMin >= 700) clockMin = 180;
     btn.textContent = "❚❚";
     playing = setInterval(() => {
-      clockMin += 1.5;
+      clockMin += simSpeed * 0.04;
       if (clockMin >= 720) { clockMin = 720; togglePlay(); }
       tick();
     }, 40);
   }
 
   // ---------------------------------------------------------------- handlers
+  // Changing a road-class speed means a new search over the whole street network (about a second), so wait
+  // until the slider rests. Everything else, including urban_speed_factor, recalculates immediately.
+  let slowTimer = null;
+  /** Use one of the workbook's hub candidates: moves the hub of its group and switches to that group. */
+  function selectHub(category, id) {
+    const h = WB && id ? WB.hubs.find((x) => x.id === id && x.category === category) : null;
+    if (h) {
+      state.hubSel[category] = h.id;
+      if (category === "Inner city") { state.P.hub_lat = h.lat; state.P.hub_lon = h.lon; }
+      else { state.P.hub_edge_lat = h.lat; state.P.hub_edge_lon = h.lon; }
+    }
+    state.sc.hub_location = category;
+    state.preset = null;
+    schedule();
+  }
+
   function setParam(n, v) {
     state.P[n] = v;
     state.preset = null;
-    schedule();
+    if (n.startsWith("speed_kmh_")) {
+      clearTimeout(slowTimer);
+      const el = document.getElementById("road-busy");
+      if (el) el.hidden = false;
+      slowTimer = setTimeout(() => { schedule(); }, 350);
+    } else schedule();
   }
   function applyPreset(id) {
     const pr = CONTENT.PRESETS.find((p) => p.id === id);
     state.P = Object.assign({}, BASE);
     state.sc = Object.assign({}, BASE_SC);
+    state.hubSel = defaultHubSel();
     extraNotes = [];
     if (pr.p) Object.assign(state.P, pr.p);
     if (pr.scale) for (const [k, f] of Object.entries(pr.scale)) state.P[k] = BASE[k] * f;
@@ -259,7 +307,13 @@
   }
 
   function start() {
-    window.CSTMap.init({ onHubSelect: (loc) => { state.sc.hub_location = loc; state.preset = null; schedule(); } });
+    const selectVehicle = (id) => { window.CSTMap.select(id); if (window.CSTFleet) window.CSTFleet.refresh(); tick(); };
+    window.CSTMap.init({ onHubSelect: selectHub, onVehicleSelect: selectVehicle });
+    if (window.CSTFleet) window.CSTFleet.init({ onSelect: selectVehicle });
+    document.querySelectorAll("#sim-speed button").forEach((b) => b.addEventListener("click", () => {
+      simSpeed = +b.dataset.s;
+      document.querySelectorAll("#sim-speed button").forEach((x) => x.classList.toggle("on", x === b));
+    }));
     window.CSTControls.init(state, {
       onParam: (n, v, isReset) => { setParam(n, v); if (isReset) window.CSTControls.sync(state); },
       onScenario: (k, v) => { state.sc[k] = v; state.preset = null; schedule(); },

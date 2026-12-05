@@ -16,7 +16,9 @@
 <pre id="out"></pre>
 <script src="js/data/params.js"></script>
 <script src="js/data/geo.js"></script>
+<script src="js/data/roads.js"></script>
 <script src="js/model.js"></script>
+<script src="js/roadnet.js"></script>
 <script src="js/routing.js"></script>
 <script>
   const D = window.CST_DATA;
@@ -94,6 +96,67 @@
     truthy(`routing ok (${ms.toFixed(0)} ms, ${plan.totals.tours} tours, ${plan.totals.vehicles} vehicles, ${plan.totals.pallets.toFixed(1)} EUP)`, plan.ok && plan.totals.pallets > 0);
     const rr = CSTRouting.priceRouted(PARAMS, D.vehicles, { lm_vehicle: "Delivery van 3.5 t, electric" }, {}, plan);
     truthy(`routed price ok: road ${rr.ok && rr.road_cost.toFixed(2)}, CST ${rr.ok && rr.cst_cost.toFixed(2)}, M_max ${rr.ok && rr.m_max.toFixed(2)}`, rr.ok);
+  }
+
+  // street network routing (OSM graph)
+  if (window.CSTRoads && CSTRoads.available()) {
+    const van = D.vehicles["Delivery van 3.5 t, electric"], bike = D.vehicles["E-cargo bike"], truck = D.vehicles["Truck 18 t, diesel"];
+    const pts = [[PARAMS.hub_lat, PARAMS.hub_lon], [PARAMS.hub_edge_lat, PARAMS.hub_edge_lon]].concat(D.customers.slice(0, 60).map((c) => [c[0], c[1]]));
+    const key = "test";
+    const mv = CSTRoads.matrix(PARAMS, van, pts, key), n = mv.n;
+    let finite = 0, asym = 0, ratioOk = 0, cnt = 0;
+    for (let i = 2; i < n; i++) for (let j = 2; j < n; j++) {
+      if (i === j) continue;
+      if (isFinite(mv.T[i * n + j])) finite++;
+      if (Math.abs(mv.M[i * n + j] - mv.M[j * n + i]) > 30) asym++;
+      const s = CSTRouting.havKm(pts[i], pts[j]) * 1000;
+      if (s > 300) { cnt++; if (mv.M[i * n + j] >= s * 0.99 && mv.M[i * n + j] < s * 6) ratioOk++; }
+    }
+    truthy(`every customer pair has a street route (${finite} of ${(n - 2) * (n - 3)})`, finite === (n - 2) * (n - 3));
+    truthy(`one-way streets make routes asymmetric (${asym} pairs differ by > 30 m)`, asym > 0);
+    truthy(`street distance is never shorter than the straight line and below 6x (rail and river barriers) (${ratioOk}/${cnt})`, ratioOk === cnt);
+    // street geometry agrees with the matrix
+    let geoOk = true, secOk = true;
+    for (const [i, j] of [[0, 5], [5, 0], [2, 40], [40, 2], [1, 30]]) {
+      const lp = CSTRoads.legPath(mv, i, j);
+      if (!lp) { geoOk = false; continue; }
+      let len = 0;
+      for (let k = 1; k < lp.pts.length; k++) len += CSTRouting.havKm(lp.pts[k - 1], lp.pts[k]) * 1000;
+      if (Math.abs(len - mv.M[i * n + j]) > Math.max(60, mv.M[i * n + j] * 0.1)) geoOk = false;
+      if (Math.abs(lp.sec[lp.sec.length - 1] - mv.T[i * n + j]) > 1e-3 || lp.sec.some((x, k) => k && x < lp.sec[k - 1] - 1e-9)) secOk = false;
+    }
+    truthy("route geometry length matches the matrix (within 10 %)", geoOk);
+    truthy("route time grows along the geometry and ends at the matrix time", secOk);
+    // vehicle limits
+    const mb = CSTRoads.matrix(PARAMS, bike, pts, key), mt = CSTRoads.matrix(PARAMS, truck, pts, key);
+    truthy("e-cargo bike is never faster than the van on the same street", mb.T[0 * n + 5] >= mv.T[0 * n + 5] - 1e-3);
+    const slow = Object.assign({}, PARAMS, { speed_kmh_residential: 10, speed_kmh_service: 10, speed_kmh_tertiary: 10 });
+    const ms = CSTRoads.matrix(slow, van, pts, key);
+    let slower = 0; for (let j = 2; j < n; j++) if (ms.T[j] > mv.T[j]) slower++;
+    truthy(`slower class speeds slow the routes down (${slower}/${n - 2})`, slower > (n - 2) * 0.5);
+    // planner uses the roads and the urban factor only scales time
+    const pr = CSTRouting.planDay(PARAMS, van, D.customers, D.categories, { hub: "inner", roads: CSTRoads.matrix(PARAMS, van, [[PARAMS.hub_lat, PARAMS.hub_lon], [PARAMS.hub_edge_lat, PARAMS.hub_edge_lon]].concat(D.customers.map((c) => [c[0], c[1]])), "full") });
+    truthy(`planner on streets ok (${pr.totals.km.toFixed(0)} km, ${(pr.totals.km / pr.totals.drive_h).toFixed(1)} km/h driving)`, pr.ok && !!pr.road && pr.totals.km / pr.totals.drive_h < PARAMS.speed_kmh_primary);
+    const bad = CSTRouting.planDay(Object.assign({}, PARAMS, { urban_speed_factor: 0 }), van, D.customers, D.categories, { hub: "inner" });
+    truthy("urban_speed_factor 0 is a readable error", bad.ok === false && bad.errors.some((e) => e.includes("urban_speed_factor")));
+    const bad2 = CSTRouting.planDay(Object.assign({}, PARAMS, { speed_kmh_residential: -5 }), van, D.customers, D.categories, { hub: "inner" });
+    truthy("negative road speed is a readable error", bad2.ok === false && bad2.errors.some((e) => e.includes("speed_kmh_residential")));
+    // simulation replays the plan
+    if (window.CSTSim) {
+      const sim = CSTSim.build(pr);
+      let jumps = 0, viol = 0;
+      for (const v of sim.vehicles) {
+        let prev = null;
+        for (let t = 170; t <= 700; t += 1) {
+          const s = CSTSim.vehicleState(sim, v, t);
+          if (prev && CSTRouting.havKm(prev.pos, s.pos) > 1.2) jumps++;
+          prev = s;
+        }
+      }
+      for (const T of sim.tours) { let c = T.depart; T.stops.forEach((s, k) => { if (T.arr[k] < c + T.legMin[k] - 1e-6) viol++; c = T.arr[k] + T.svc[k]; }); if (Math.abs(c + T.legMin[T.stops.length] - T.ret) > 1e-6) viol++; }
+      truthy(`vehicles never jump (${sim.vehicles.length} vehicles, ${sim.tours.length} tours)`, jumps === 0);
+      truthy("simulation timeline equals the planned arrival, service and return times", viol === 0);
+    }
   }
 
   document.getElementById("out").innerHTML = lines.join("\n");
