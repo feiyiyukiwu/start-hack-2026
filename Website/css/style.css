@@ -500,3 +500,22 @@ html { scroll-padding-top: 128px; }
 .consol-gain { color: var(--mint); }
 .consol-note { color: var(--amber); }
 .consol-tours td:nth-child(2) { max-width: 520px; font-size: 12.5px; }
+
+/* customer demand section */
+.cd-search input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line,#2a3442);background:transparent;color:inherit;font:inherit}
+.cd-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin:10px 0}
+.cd-count{grid-column:1/-1;font-size:12px;opacity:.7}
+.cd-item{text-align:left;border:1px solid var(--line,#2a3442);background:transparent;color:inherit;border-radius:8px;padding:8px 10px;cursor:pointer;display:flex;flex-direction:column;gap:2px;font:inherit}
+.cd-item span{font-size:12px;opacity:.7}
+.cd-item.on{border-color:var(--mint,#3dd6a0);background:rgba(61,214,160,.08)}
+.cd-item.off{opacity:.55}
+.cd-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-top:8px}
+.cd-head h4{margin:0 0 2px}
+.cd-switch{display:flex;gap:8px;align-items:center;cursor:pointer;white-space:nowrap}
+.cd-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:12px 0}
+.cd-tile{border:1px solid var(--line,#2a3442);border-radius:8px;padding:8px 10px}
+.cd-tile .l{font-size:11px;opacity:.7;text-transform:uppercase;letter-spacing:.04em}
+.cd-tile .v{font-size:20px;font-weight:600}
+.cd-tile .s{font-size:11px;opacity:.65}
+.cd-kg{width:90px;text-align:right}
+.cd-total td{font-weight:600;border-top:1px solid var(--line,#2a3442)}

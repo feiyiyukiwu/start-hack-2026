@@ -239,11 +239,11 @@
   }
 
   /** Called when a customer marker is clicked on the map. */
-  function selectCustomer(i) {
+  function selectCustomer(i, quiet) {
     ui.cust = i;
     if (ctx) render(ctx);
     const el = document.getElementById("regulations");
-    if (el) el.scrollIntoView({ behavior: "smooth" });
+    if (el && !quiet) el.scrollIntoView({ behavior: "smooth" });
   }
 
   window.CSTRegUI = { render, selectCustomer };

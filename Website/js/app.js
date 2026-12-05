@@ -24,7 +24,7 @@
     return { on: false, streetRule: true, vehicles: ["Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
   }
   const state = {
-    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(),
+    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(), custOff: {}, custKg: {},
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
     // regulation layer: planning day (0 = Monday), public holiday flag and the permits recorded as valid (workbook permit IDs)
     reg: { enabled: true, day: 1, holiday: false, permits: [], pick: null },
@@ -61,7 +61,7 @@
   let curPage = 0, nextPageId = 2, confirmDelete = null, renaming = false, saveTimer = null;
 
   function snapshot() {
-    return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, enabled: state.enabled,
+    return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, enabled: state.enabled, custOff: state.custOff, custKg: state.custKg,
       cats: state.cats, wtp: { offered: wtp.offered, payers: wtp.payers, streams: wtp.streams }, notes: extraNotes });
   }
   function syncChips() {
@@ -92,6 +92,7 @@
     state.mix.vehicles = state.mix.vehicles.filter((n) => D.vehicles[n]);
     state.enabled = Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), clone(s.enabled || {}));
     state.cats = Object.assign(deepCats(), clone(s.cats || {}));
+    state.custOff = clone(s.custOff || {}); state.custKg = clone(s.custKg || {});
     wtp.offered = clone(s.wtp.offered); wtp.payers = clone(s.wtp.payers); wtp.streams = clone(s.wtp.streams);
     extraNotes = clone(s.notes || []);
     lastGood = null;
@@ -122,7 +123,7 @@
       preset: o.preset === undefined ? null : o.preset, hubSel: Object.assign(defaultHubSel(), o.hubSel || {}), dropLever: o.dropLever === true,
       mix: Object.assign(defaultMix(), o.mix || {}),
       enabled: Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), o.enabled || {}),
-      cats: Object.assign(deepCats(), o.cats || {}),
+      cats: Object.assign(deepCats(), o.cats || {}), custOff: o.custOff || {}, custKg: o.custKg || {},
       wtp: o.wtp || { offered: w.services.map(() => true), payers: w.payers, streams: w.streams }, notes: o.notes || [],
     };
   }
@@ -133,6 +134,8 @@
     const w = clone(CONTENT.WTP), wtp0 = { offered: w.services.map(() => true), payers: w.payers, streams: w.streams };
     const out = pages.slice(1).filter((p) => p.snap).map((p) => {
       const s = p.snap, o = { name: p.name, P: diff(s.P, BASE), sc: s.sc, mode: s.mode, preset: s.preset, hubSel: s.hubSel, dropLever: s.dropLever, mix: s.mix, enabled: s.enabled, notes: s.notes };
+      if (s.custOff && Object.keys(s.custOff).length) o.custOff = s.custOff;
+      if (s.custKg && Object.keys(s.custKg).length) o.custKg = s.custKg;
       const c = diff(s.cats, D.categories);
       if (Object.keys(c).length) o.cats = c;
       if (JSON.stringify(s.wtp) !== JSON.stringify(wtp0)) o.wtp = s.wtp;
@@ -289,25 +292,27 @@
   /** Customers and categories the router sees. The pallets-per-stop lever scales every store's OWN workbook demand by one
    *  common factor so the average drop equals the lever value; stores keep different amounts (never one flat number). */
   function planInputs(P) {
+    // each customer's own basket (kg per product) and its on/off switch come first; untouched customers keep the workbook demand
+    const custs = window.CSTCustDemand ? window.CSTCustDemand.apply(D.customers, state.cats, state) : D.customers;
     const u = state.dropLever && P && P.drop_size_eup > 0 ? P.drop_size_eup : 0;
-    if (!(u > 0)) return { customers: D.customers, cats: state.cats };
+    if (!(u > 0)) return { customers: custs, cats: state.cats };
     let tot = 0, cnt = 0;
-    for (const cu of D.customers) {
+    for (const cu of custs) {
       const c = state.cats[cu[2]];
       if (!c || !(c.eup_per_day > 0)) continue;
       if (state.enabled && state.enabled[cu[2]] === false) continue;
       tot += c.eup_per_day * (typeof cu[4] === "number" && cu[4] >= 0 ? cu[4] : 1); cnt++;
     }
-    const k = tot > 0 ? u * cnt / tot : 1; // average drop per customer = u
+    const k = tot > 0 ? u * cnt / tot : 1; // average drop per delivered customer = u
     const cats = {};
     for (const key of Object.keys(state.cats)) cats[key] = Object.assign({}, state.cats[key], { eup_per_day: state.cats[key].eup_per_day * k });
-    return { customers: D.customers, cats };
+    return { customers: custs, cats };
   }
   /** The mixed fleet is only on for pages other than the Test page. */
   const mixActive = () => curPage > 0 && state.mix.on && state.mode === "routed";
   function getPlan(P, lmVehicle, hubLocation, noMix) {
     const useMix = mixActive() && !noMix;
-    const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats, state.dropLever ? P.drop_size_eup : 0,
+    const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats, state.custOff, state.custKg, state.dropLever ? P.drop_size_eup : 0,
       useMix ? [state.mix.vehicles, state.mix.streetRule] : 0, regOn() ? [regCtx()] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
     if (planCache.has(key)) return planCache.get(key);
     const vehicle = D.vehicles[lmVehicle];
@@ -442,11 +447,17 @@
     window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
     const busy = document.getElementById("road-busy");
     if (busy) busy.hidden = true;
-    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, P: PEcur });
+    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, custOff: state.custOff, selectedCustomer: window.CSTCustDemand ? window.CSTCustDemand.selected() : null, P: PEcur });
     if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r, effState);
     renderMixCard(out.plan, r);
     if (window.CSTConsol) window.CSTConsol.render({ plan: out.plan, onChange: schedule });
+    if (window.CSTCustDemand) {
+      const lv = D.vehicles[effState.sc.lm_vehicle];
+      window.CSTCustDemand.render({ state, cats: state.cats, plan: out.plan, vehicle: lv, step: PEcur.capacity_rounding_step_eup || 0.5,
+        chainPerPallet: r && r.ok ? r.cst_cost : NaN, roadPerPallet: r && r.ok ? r.road_cost : NaN, onChange: schedule,
+        onSelect: (i) => { window.CSTMap.setCustomerView(state.custOff, i); if (window.CSTRegUI) window.CSTRegUI.selectCustomer(i, true); } });
+    }
     tick();
     if (!r.ok) {
       errBox.hidden = false;
@@ -666,7 +677,7 @@
 
   function start() {
     const selectVehicle = (id) => { window.CSTMap.select(id); if (window.CSTFleet) window.CSTFleet.refresh(); tick(); };
-    window.CSTMap.init({ onHubSelect: selectHub, onVehicleSelect: selectVehicle, onCustomerSelect: (i) => window.CSTRegUI && window.CSTRegUI.selectCustomer(i) });
+    window.CSTMap.init({ onHubSelect: selectHub, onVehicleSelect: selectVehicle, onCustomerSelect: (i) => window.CSTCustDemand ? window.CSTCustDemand.select(i, true) : (window.CSTRegUI && window.CSTRegUI.selectCustomer(i)) });
     if (window.CSTFleet) window.CSTFleet.init({ onSelect: selectVehicle });
     document.querySelectorAll("#sim-speed button").forEach((b) => b.addEventListener("click", () => {
       simSpeed = +b.dataset.s;
@@ -678,7 +689,7 @@
       onMode: (m) => { state.mode = m; schedule(); },
       onPreset: applyPreset,
       onResetAll: () => {
-        state.cats = deepCats();
+        state.cats = deepCats(); state.custOff = {}; state.custKg = {};
         Object.keys(state.enabled).forEach((c) => { state.enabled[c] = true; });
         document.querySelectorAll("#cat-chips .chip").forEach((ch) => { ch.classList.add("on"); ch.classList.remove("off"); });
         window.CSTControls.syncCategories(state);

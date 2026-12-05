@@ -35,7 +35,7 @@
     map = L.map(el, { zoomControl: true, scrollWheelZoom: false, preferCanvas: true }).setView([47.381, 8.515], 14);
     map.on("click", () => map.scrollWheelZoom.enable());
     map.on("mouseout", () => map.scrollWheelZoom.disable());
-    canvas = L.canvas({ padding: 0.3 });
+    canvas = L.canvas({ padding: 0.3, tolerance: 4 });
     svgR = L.svg();
     // OpenStreetMap standard tiles, darkened with a CSS filter (.dark-tiles) to match the CST look
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -56,14 +56,14 @@
 
     layers.tours = L.layerGroup().addTo(map);
     layers.customers = L.layerGroup().addTo(map);
+    map.on("zoomend", () => styleCustomers());
     custMarkers = D.customers.map((c, i) => {
       const m = L.circleMarker([c[0], c[1]], {
         renderer: canvas, radius: 3.2, weight: 1, color: catColor(c[2], D.categories), fillColor: catColor(c[2], D.categories), fillOpacity: 0.85,
       });
-      const d = WB && WB.detail[i];
-      m.bindTooltip(d
-        ? `<b>${escapeHtml(d.name)}</b><br>${escapeHtml(d.type || d.kind)} · Kreis ${d.kreis}<br>${escapeHtml(d.address)}<br>${d.eup_day} pallets/day · window ${escapeHtml(d.window || "")}`
-        : `<b>${escapeHtml(c[3] || "(no name)")}</b><br>${c[2].replace("_", " ")}`, { direction: "top" });
+      m.bindTooltip(() => (window.CSTCustDemand && window.CSTCustDemand.tooltip
+        ? window.CSTCustDemand.tooltip(i)
+        : `<b>${escapeHtml(c[3] || "(no name)")}</b><br>${c[2].replace("_", " ")}`), { direction: "top", sticky: true });
       m.on("click", () => handlers.onCustomerSelect && handlers.onCustomerSelect(i));
       m.addTo(layers.customers);
       return m;
@@ -115,6 +115,21 @@
     return L.divIcon({ className: "", iconSize: [24, 24], iconAnchor: [12, 12], html: `<div class="veh">${id}</div>` });
   }
 
+  // single customers: radius grows with the zoom so one point can be picked; off = hollow grey, selected = white ring
+  let custOffNow = {}, custSelNow = null, enabledNow = {};
+  const baseRadius = () => (map && map.getZoom() >= 16 ? 8 : map && map.getZoom() >= 15 ? 6 : map && map.getZoom() >= 14 ? 4.5 : 3.2);
+  function styleCustomers(enabled) {
+    if (enabled) enabledNow = enabled;
+    const D = window.CST_DATA;
+    D.customers.forEach((c, i) => {
+      const catOn = enabledNow[c[2]] !== false, off = !!custOffNow[i], sel = custSelNow === i;
+      custMarkers[i].setStyle(off
+        ? { radius: baseRadius(), color: sel ? "#ffffff" : "#8a97a8", fillColor: "#8a97a8", weight: sel ? 3 : 1, opacity: catOn ? 0.9 : 0.2, fillOpacity: 0.12 }
+        : { radius: baseRadius(), color: sel ? "#ffffff" : catColor(c[2], D.categories), fillColor: catColor(c[2], D.categories), weight: sel ? 3 : 1, opacity: catOn ? 0.9 : 0.15, fillOpacity: catOn ? 0.85 : 0.08 });
+      if (sel) custMarkers[i].bringToFront();
+    });
+  }
+
   function update(state) {
     if (!map) return;
     const D = window.CST_DATA;
@@ -137,11 +152,9 @@
     layers.funicularGlow.setLatLngs([cons, hubLL]);
     layers.funicularLine.bindTooltip(`CST freight funicular · ${state.P.funicular_distance_km} km at ${state.P.funicular_speed_kmh} km/h (CST data; line drawn straight, symbolic)`, { sticky: true });
 
-    // customers: switched-off categories fade out
-    D.customers.forEach((c, i) => {
-      const on = state.enabled[c[2]] !== false;
-      custMarkers[i].setStyle({ opacity: on ? 0.9 : 0.15, fillOpacity: on ? 0.85 : 0.08 });
-    });
+    // customers: switched-off categories and switched-off single customers fade out; the selected one gets a ring
+    custOffNow = state.custOff || {}; custSelNow = state.selectedCustomer === undefined ? null : state.selectedCustomer;
+    styleCustomers(state.enabled);
 
     // tours of the first fleet, drawn along the streets
     layers.tours.clearLayers();
@@ -228,12 +241,12 @@
       const at = current.deliveredAt[i];
       if (at === Infinity) return;
       const done = at <= tMin;
-      custMarkers[i].setStyle({ radius: done ? 4 : 3.2, fillColor: done ? "#ffffff" : catColor(c[2], D.categories) });
+      custMarkers[i].setStyle({ radius: done ? baseRadius() + 0.8 : baseRadius(), fillColor: done ? "#ffffff" : catColor(c[2], D.categories) });
     });
     return { onRoad, loading, delivered, total: current.totalPallets, scaled: f.scaled, states: st, sim };
   }
 
   function invalidate() { if (map) map.invalidateSize(); }
 
-  window.CSTMap = { init, update, setClock, select, invalidate, catColor, CAT_COLORS, getSelected: () => selected };
+  window.CSTMap = { init, update, styleCustomers, setCustomerView: (off, sel) => { custOffNow = off || {}; custSelNow = sel === undefined ? null : sel; styleCustomers(); }, setClock, select, invalidate, catColor, CAT_COLORS, getSelected: () => selected };
 })();
