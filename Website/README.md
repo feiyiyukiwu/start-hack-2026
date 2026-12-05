@@ -46,6 +46,7 @@ Customer demand is per restaurant and branch (workbook estimate, labelled ASSUMP
 | `js/content.js` | Control layout, presets, WTP matrix and pilot. The WTP and pilot numbers are team placeholders, labelled ASSUMPTION in the UI. |
 | `js/map.js`, `js/controls.js`, `js/results.js`, `js/charts.js`, `js/app.js` | The UI. |
 | `js/data/*.js` | **Generated** from the CSV files (`workbook.js` by `Prototype/tools/build_web_data.py`). Do not edit by hand. |
+| `js/data/pages.js` | Scenario pages that ship with the repo (Page 2). Stores only the differences from the base data. A browser with no saved pages starts with these; one that has its own keeps them. To update it, run `CSTExportPages()` in the browser console and paste the result into the file. |
 | `js/workbook-ui.js` | Hub-candidate and customers-and-demand panels. |
 | `tools/build-data.ps1` | Regenerates `js/data/*.js`. It applies the same rules as `params.py`: one home per name, and a source on every row. |
 | `js/regulations.js`, `js/regulations-ui.js`, `js/data/regulations.js` | Zurich traffic-regulation engine, its panel and its generated data (from the workbook). See [REGULATIONS.md](REGULATIONS.md). |

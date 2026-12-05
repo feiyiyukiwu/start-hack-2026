@@ -462,9 +462,146 @@
     return { groups: [...groups.values()], unassigned };
   }
 
+  // a stop the vehicle cannot legally reach from the hub and leave again on the street network is never priced (it would be a
+  // placeholder distance): it goes to a legal alternative vehicle or is reported as infeasible
+  const noRoute = (rd, s) => {
+    if (!rd || !rd.mat) return false;
+    const n = rd.mat.n, a = rd.hubIdx, b = 2 + s.cust;
+    return !isFinite(rd.mat.T[a * n + b]) || !isFinite(rd.mat.T[b * n + a]);
+  };
+  const noRouteRec = (s, v) => ({ stop: s, cust: s.cust, name: s.name, status: window.CSTRegs.STATUS.INF, usable: false, vehicle: v.name,
+    reasons: [{ status: window.CSTRegs.STATUS.INF, why: `no legal street route to this address for ${v.name} (the access street is closed or restricted at the arrival time)`, cite: null }] });
+
+  /**
+   * Mixed fleet: several vehicle types serve the same customers, each customer by the type that is cheapest for it.
+   * 1. every candidate type plans ALL stops alone (real tours, real streets for that type);
+   * 2. each customer's cost under a type = its own drive and service minutes + an equal share of the tour's
+   *    loading and return, at the type's hourly rate + km cost. Big drops are cheap on a big vehicle (one stop instead of
+   *    several van trips), tiny drops are cheap on a van (cheaper hour, same stop time);
+   * 3. every customer goes to its cheapest type; each type then re-plans its own customers (fuller tours);
+   * 4. if one type alone is cheaper per pallet than the mix, that single type is used (the mix is never worse).
+   * mix: { vehicles: [vehicle], roadFor(vehicle) -> street matrix or null, streetRule: bool, hubIdx, urban }
+   * Returns { fleet (merged), byVehicle, summary } or null when fewer than two types can carry a pallet.
+   */
+  function planMixed(P, mix, stops, hub, step, avgW, reg) {
+    const warnings = [];
+    const rateOf = (v) => (v.fixed_chf_h > 0 ? v.fixed_chf_h : (P.staff_cost_chf_h || 0) + (P.ebike_own_cost_chf_h || 0));
+    const minShift = (P.min_driver_shift_h || 0) * 60;
+    const cands = [];
+    for (const v of mix.vehicles) {
+      const cap = capacityUnits(v, step, avgW);
+      if (cap < 1) { warnings.push(`${v.name} cannot carry one ${step}-EUP unit and is left out of the mixed fleet`); continue; }
+      const mat = mix.roadFor ? mix.roadFor(v) : null;
+      const c = { v, cap, road: mat ? { mat, hubIdx: mix.hubIdx, urban: mix.urban } : null };
+      if (reg) {
+        // regulation layer: every type has its own legal start, legal windows and street table (stops it may not serve legally are not its customers)
+        if (c.road && reg.regs.matFor) { c.road.matFor = (a, b) => reg.regs.matFor(v, a, b); c.road.flips = reg.regs.flipsFor ? reg.regs.flipsFor(v) : []; }
+        const ap = applyRegulations(P, v, stops, reg.regs);
+        c.start = ap.startMin;
+        c.byCust = new Map(ap.stops.filter((x) => !(c.road && noRoute(c.road, x))).map((x) => [x.cust, x]));
+      }
+      cands.push(c);
+    }
+    if (cands.length < 2) return null;
+    const run = (c, list) => (reg
+      ? routeFleet(P, c.v, list.map((x) => c.byCust.get(x.cust)).filter(Boolean), hub, c.cap, step, c.road, c.start, !!c.road)
+      : routeFleet(P, c.v, list, hub, c.cap, step, c.road));
+    const proxy = (c, f) => f.tours.reduce((s, t) => s + t.km * c.v.variable_chf_km, 0)
+      + f.shifts.reduce((s, sh) => s + Math.max(sh.end - sh.start, minShift) / 60 * rateOf(c.v), 0);
+
+    // customers on narrow streets (living street, service road) are not served by heavy vehicles (ASSUMPTION switch)
+    const narrow = new Set();
+    const ref = cands.find((c) => c.road && c.road.mat.g);
+    if (mix.streetRule && ref) {
+      const g = ref.road.mat.g;
+      for (const s of stops) {
+        const pt = ref.road.mat.pts[2 + s.cust];
+        const nm = pt ? g.classes[g.ecls[pt.e]] : "";
+        if (nm === "living_street" || nm === "service") narrow.add(s.cust);
+      }
+    }
+
+    // 1 + 2: every type alone, cost per customer
+    const full = cands.map((c) => run(c, stops));
+    const cost = cands.map((c, ci) => {
+      const f = full[ci], rate = rateOf(c.v), m = new Map(), served = new Map();
+      for (const t of f.tours) {
+        const n = t.seq.length, over = (t.loadMin + t.legMin[n]) / n;
+        t.seq.forEach((node, k) => {
+          const cu = f.nodes[node].cust;
+          m.set(cu, (m.get(cu) || 0) + (t.legMin[k] + t.svc[k] + over) / 60 * rate + t.km / n * c.v.variable_chf_km);
+          served.set(cu, (served.get(cu) || 0) + f.nodes[node].eup);
+        });
+      }
+      for (const s of stops) {
+        if ((served.get(s.cust) || 0) < s.eup - 1e-6 || (c.v.hgv && narrow.has(s.cust))) m.set(s.cust, Infinity);
+      }
+      return m;
+    });
+
+    // 3: every customer to its cheapest type, each type re-plans its own customers
+    const lists = cands.map(() => []);
+    for (const s of stops) {
+      let best = -1, bc = Infinity;
+      cands.forEach((c, ci) => { const x = cost[ci].get(s.cust); if (x !== undefined && x < bc) { bc = x; best = ci; } });
+      if (best < 0) best = reg ? cands.findIndex((c) => c.byCust.has(s.cust) && !(c.v.hgv && narrow.has(s.cust))) : Math.max(0, cands.findIndex((c) => !(c.v.hgv && narrow.has(s.cust))));
+      if (best < 0) { reg.regulatory.unassigned = (reg.regulatory.unassigned || []).concat([noRouteRec(s, reg.main)]); continue; } // no type of the mix may legally serve it
+      lists[best].push(s);
+    }
+    const parts = [];
+    cands.forEach((c, ci) => { if (lists[ci].length) parts.push({ c, fleet: run(c, lists[ci]) }); });
+    const perPallet = (c, f) => (f.totals.pallets > 0 ? proxy(c, f) / f.totals.pallets : Infinity);
+    const mixedProxy = parts.reduce((s, p) => s + proxy(p.c, p.fleet), 0);
+    const mixedPallets = parts.reduce((s, p) => s + p.fleet.totals.pallets, 0);
+    const singles = cands.map((c, ci) => ({ name: c.v.name, chf_per_pallet: perPallet(c, full[ci]), pallets: full[ci].totals.pallets, hgv: !!c.v.hgv }));
+
+    // 4: never worse than the best single type
+    let chosen = parts, usedSingle = null;
+    let bestSingle = -1;
+    // a heavy type alone would also serve the narrow streets, which the street rule forbids: it is not an option then
+    singles.forEach((s, i) => {
+      const allowed = !(s.hgv && narrow.size > 0);
+      s.allowed = allowed;
+      if (allowed && s.pallets >= mixedPallets - 1e-6 && (bestSingle < 0 || s.chf_per_pallet < singles[bestSingle].chf_per_pallet)) bestSingle = i;
+    });
+    const mixedPer = mixedPallets > 0 ? mixedProxy / mixedPallets : Infinity;
+    if (parts.length < 2 || (bestSingle >= 0 && singles[bestSingle].chf_per_pallet <= mixedPer + 1e-9)) {
+      const i = bestSingle >= 0 ? bestSingle : 0;
+      chosen = [{ c: cands[i], fleet: full[i] }];
+      usedSingle = cands[i].v.name;
+    }
+
+    // merged fleet: one node list, tours and shifts re-indexed, every tour keeps its vehicle type and street matrix
+    const nodes = [], tours = [], shifts = [];
+    for (const { c, fleet } of chosen) {
+      const no = nodes.length, to = tours.length, so = shifts.length;
+      fleet.nodes.forEach((n) => nodes.push(n));
+      fleet.tours.forEach((t) => tours.push(Object.assign({}, t, { seq: t.seq.map((i) => i + no), shift: t.shift + so, hubNode: no, vehicle: c.v, road: c.road })));
+      fleet.shifts.forEach((s) => shifts.push(Object.assign({}, s, { tours: s.tours.map((i) => i + to), vehicle: c.v })));
+      for (const w of fleet.warnings) if (!warnings.includes(w)) warnings.push(w);
+    }
+    const totals = Object.assign({}, chosen[0].fleet.totals);
+    for (const f of ADDITIVE) totals[f] = chosen.reduce((s, p) => s + p.fleet.totals[f], 0);
+    const pal = totals.pallets || 1;
+    totals.mean_lead_h = chosen.reduce((s, p) => s + p.fleet.totals.mean_lead_h * p.fleet.totals.pallets, 0) / pal;
+    totals.last_delivery_h = Math.max(...chosen.map((p) => p.fleet.totals.last_delivery_h));
+    totals.capacity_eup = chosen.reduce((s, p) => s + p.fleet.totals.capacity_eup * p.fleet.totals.pallets, 0) / pal;
+    const byVehicle = chosen.map((p) => ({ vehicle: p.c.v, totals: p.fleet.totals }));
+    const summary = {
+      rows: chosen.map((p) => {
+        const T = p.fleet.totals;
+        return { name: p.c.v.name, stops: T.stops, pallets: T.pallets, tours: T.tours, vehicles: T.vehicles, capacity: T.capacity_eup,
+          pallets_per_tour: T.tours ? T.pallets / T.tours : 0, stops_per_tour: T.tours ? T.stops / T.tours : 0, chf_per_pallet: perPallet(p.c, p.fleet), hgv: !!p.c.v.hgv };
+      }),
+      singles, usedSingle, mixedPerPallet: mixedPer, narrowStops: narrow.size, streetRule: !!mix.streetRule && !!ref,
+    };
+    return { fleet: { totals, tours, shifts, nodes, warnings, departEarliest: Math.min(...chosen.map((p) => p.fleet.departEarliest)), startH: chosen[0].fleet.startH }, byVehicle, summary, warnings };
+  }
+
   /**
    * Plan one day of last-mile tours.
-   * opts: { hub: "inner" | "edge", hubLatLon: [lat, lon] (optional custom), enabled: {category: bool} }
+   * opts: { hub: "inner" | "edge", hubLatLon: [lat, lon] (optional custom), enabled: {category: bool},
+   *         mixed: { vehicles, roadFor, streetRule } (optional: mixed fleet, needs bundling) }
    */
   function planDay(P, vehicle, customers, categories, opts) {
     opts = opts || {};
@@ -509,15 +646,6 @@
     }
     const strict = !!(regs && road);
     if (regs && road && regs.matFor) { road.matFor = (a, b) => regs.matFor(vehicle, a, b); road.flips = regs.flipsFor ? regs.flipsFor(vehicle) : []; }
-    // a stop the vehicle cannot legally reach from the hub and leave again on the street network is never priced (it would be a
-    // placeholder distance): it goes to a legal alternative vehicle or is reported as infeasible
-    const noRoute = (rd, s) => {
-      if (!rd || !rd.mat) return false;
-      const n = rd.mat.n, a = rd.hubIdx, b = 2 + s.cust;
-      return !isFinite(rd.mat.T[a * n + b]) || !isFinite(rd.mat.T[b * n + a]);
-    };
-    const noRouteRec = (s, v) => ({ stop: s, cust: s.cust, name: s.name, status: window.CSTRegs.STATUS.INF, usable: false, vehicle: v.name,
-      reasons: [{ status: window.CSTRegs.STATUS.INF, why: `no legal street route to this address for ${v.name} (the access street is closed or restricted at the arrival time)`, cite: null }] });
     if (regs && strict) {
       const keep = [];
       for (const s of stops) {
@@ -559,8 +687,13 @@
     const bundled = P.lm_bundling === 1 || nShip === 1;
     const even = P.bundling_even_split === 1;
     const sm = regulatory && regulatory.startMin;
-    let fleets = [];
-    if (stops.length) {
+    let fleets = [], mixed = null;
+    if (opts.mixed && opts.mixed.vehicles && opts.mixed.vehicles.length > 1 && bundled && !opts.hubLatLon) {
+      mixed = planMixed(P, Object.assign({ hubIdx: opts.hub === "edge" ? 1 : 0, urban: P.urban_speed_factor > 0 ? P.urban_speed_factor : 1 }, opts.mixed), stops, hub, step, avgW, regs ? { regs, regulatory, main: vehicle } : null);
+    }
+    if (mixed) {
+      fleets = [mixed.fleet];
+    } else if (stops.length) {
       if (bundled) {
         fleets = [routeFleet(P, vehicle, stops, hub, cap, step, road, sm, strict)];
       } else if (even) {
@@ -588,7 +721,12 @@
       totals.last_delivery_h = Math.max(...fleets.map((x) => x.totals.last_delivery_h));
     }
     Object.assign(totals, { volume_eup: volume, avg_weight_kg: avgW, chilled_share: chilled, window_mix: windowMix, customer_stops: allStops.length });
+    if (mixed) Object.assign(totals, { byVehicle: mixed.byVehicle, mix: mixed.summary });
     const warnings = [...new Set(fleets.flatMap((f) => f.warnings).concat(altFleets.flatMap((a) => a.fleet.warnings.map((w) => `[${a.vehicle.name}] ${w}`))))];
+    if (opts.mixed && opts.mixed.vehicles && opts.mixed.vehicles.length > 1 && !mixed) {
+      warnings.push(bundled ? "Mixed fleet: fewer than two of the chosen vehicle types can carry a pallet, single vehicle used"
+        : "Mixed fleet needs the bundled last mile (one CST fleet for all shippers): single vehicle used");
+    }
     if (regs && !road) warnings.push("Regulations: the street network is switched off, so street-level rules (weights, heights, widths, time-dependent streets) cannot be checked on the routes: results are NEEDS_VERIFICATION.");
     if (regulatory) { regulatory.altFleets = altFleets; regulatory.road = !!road; }
     return { ok: true, totals, fleets, altFleets, regulatory, fleetCount: bundled ? 1 : nShip, hub, warnings, vehicle, road };
@@ -646,7 +784,8 @@
     let plan = null, audit = null, passes = 0;
     for (; passes < 6; passes++) {
       const regs = opts.regs && R && R.ready() ? Object.assign({}, opts.regs, { roadFor, matFor, flipsFor }) : null;
-      plan = planDay(P, vehicle, customers, categories, Object.assign({}, opts, { regs, roads: opts.roadsFor ? roadFor(vehicle) : opts.roads }));
+      plan = planDay(P, vehicle, customers, categories, Object.assign({}, opts, { regs, roads: opts.roadsFor ? roadFor(vehicle) : opts.roads,
+        mixed: regs && opts.mixed && opts.roadsFor ? Object.assign({}, opts.mixed, { roadFor }) : opts.mixed }));
       if (!regs || !plan.ok) break;
       audit = auditPlan(plan, P, regs);
       let added = 0;
@@ -678,12 +817,15 @@
     if (!plan || !plan.ok || !regs || !window.CSTRegs || !window.CSTRoads) return out;
     const each = [{ vehicle: plan.vehicle, fleets: plan.fleets, road: plan.road }]
       .concat((plan.altFleets || []).map((a) => ({ vehicle: a.vehicle, fleets: [a.fleet], road: a.road })));
+    const byVeh = new Map(); // a mixed fleet holds tours of several vehicle types: each is judged as its own vehicle
     for (const grp of each) {
-      if (!grp.road || !grp.road.mat) continue;
-      const mat = grp.road.mat, urban = grp.road.urban || 1;
-      const arcs = [];
       for (const f of grp.fleets) for (const t of f.tours) {
-        const seq = [0].concat(t.seq, [0]);
+        const veh = t.vehicle || grp.vehicle, rd = t.road || grp.road;
+        if (!rd || !rd.mat) continue;
+        const mat = rd.mat, urban = rd.urban || 1, hubN = t.hubNode || 0;
+        if (!byVeh.has(veh.name)) byVeh.set(veh.name, { vehicle: veh, arcs: [] });
+        const arcs = byVeh.get(veh.name).arcs;
+        const seq = [hubN].concat(t.seq, [hubN]);
         for (let k = 0; k + 1 < seq.length; k++) {
           const a = f.nodes[seq[k]], b = f.nodes[seq[k + 1]];
           const start = k === 0 ? t.depart : t.arr[k - 1] + t.svc[k - 1];
@@ -692,10 +834,12 @@
           for (const x of la) arcs.push({ e: x.e, dir: x.dir, t: start + x.s0 / urban / 60, endpoint: x.first || x.last });
         }
       }
-      const r = window.CSTRegs.audit(grp.vehicle, regs.ctx, arcs, 0);
+    }
+    for (const { vehicle, arcs } of byVeh.values()) {
+      const r = window.CSTRegs.audit(vehicle, regs.ctx, arcs, 0);
       out.checked += r.checked;
-      for (const v of r.violations) out.violations.push(Object.assign({ vehicle: grp.vehicle.name, arc: 2 * v.e + v.dir }, v));
-      for (const v of r.verify) out.verify.push(Object.assign({ vehicle: grp.vehicle.name, arc: 2 * v.e + v.dir }, v));
+      for (const v of r.violations) out.violations.push(Object.assign({ vehicle: vehicle.name, arc: 2 * v.e + v.dir }, v));
+      for (const v of r.verify) out.verify.push(Object.assign({ vehicle: vehicle.name, arc: 2 * v.e + v.dir }, v));
     }
     return out;
   }
