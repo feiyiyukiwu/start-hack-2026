@@ -50,6 +50,15 @@ Interpretation choices (kept conservative):
 - Time-dependent restrictions are checked at the **arrival time on each segment**: `auditPlan` walks every arc with its ETA (`CSTRoads.legArcs`). Violating arcs are blocked and the plan is recomputed (`planLegal`, bounded loop, results cached in `blockedMemory`). The result is legal by construction; it can be slightly longer than a true time-dependent optimum.
 - Anything the engine cannot enforce is flagged in the panel (see below).
 
+### Earliest legal delivery and time-aware routes
+
+- **Departure:** the earliest legal minute (e.g. 05:30) limits when a vehicle may **leave the hub**, not when loading starts. Loading happens before it, so the first tours leave exactly at the legal minute.
+- **Street legality by time of day:** every street found illegal for a vehicle gets a profile of 144 ten-minute slots (`CSTRegs.arcProfile`). The conservative table keeps a street closed if it is illegal at any hour. When a tour is scheduled, each leg is driven on the streets that are legal during that leg (`simulateTD` in `routing.js`), so a street that opens at 08:00 is used again from 08:00 and never before. The audit still checks every arc at its arrival minute.
+- **Wait or reroute:** a tour that starts a new shift also tests leaving a little later (up to 3 h, at the minutes where a known street opens or closes). The candidate with the earliest pallet-weighted deliveries wins.
+- **Sequence:** within a tour, the order is changed only if it delivers pallets earlier without driving more and every stop stays inside its legal window.
+- **Loading / unloading bans:** a rule whose type is "No loading / unloading / stopping" makes the delivery infeasible in its hours, but never closes the street for through traffic. The workbook currently has no such rule; it is supported so one can be added.
+- **Limits:** the street profiles are filled in when a street is first found illegal, and a stop that is unreachable at every hour is still reported as infeasible. Zone perimeters without geometry (K1, L1, H1) are still handled by the district-wide start time.
+
 ## UI
 
 Section "Regulations" (`js/regulations-ui.js`): overall badge, weekday / public-holiday / permit controls, legal start-time adjustments (e.g. vans start 05:30 on a weekday because of the conservative zone bans), the direct-truck baseline, a table per leg, a vehicle table per address with legal windows and citations, a time test that proposes the next legal window, the non-compliant deliveries, and the rules not yet tied to a street. Clicking a customer on the map selects it.

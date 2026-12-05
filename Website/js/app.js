@@ -106,13 +106,14 @@
     const R = RG();
     if (!R || !state.reg.enabled) return { P2, adj };
     const ctx = regCtx();
+    // last mile: the legal minute is the DEPARTURE from the hub, so the shift (loading) starts earlier by the fixed loading time
     const one = (label, param, vehicleName) => {
       const v = D.vehicles[vehicleName];
       if (!v) return;
       const want = P[param] * 60;
       const e = R.earliestStart(v, ctx, activeKreis(), want);
       if (e.none) adj.push({ label, param, vehicle: vehicleName, status: R.STATUS.INF, wanted: want, legal: null, reasons: e.reasons.map((x) => x.why), cites: e.reasons.map((x) => x.cite) });
-      else if (e.adjusted) { P2[param] = e.minute / 60; adj.push({ label, param, vehicle: vehicleName, status: R.STATUS.OK, wanted: want, legal: e.minute, reasons: e.reasons.map((x) => x.why), cites: e.reasons.map((x) => x.cite) }); }
+      else if (e.adjusted) { P2[param] = param === "lm_start_h" ? Math.max(0, e.minute - (P.loading_fixed_min || 0)) / 60 : e.minute / 60; adj.push({ label, param, vehicle: vehicleName, status: R.STATUS.OK, wanted: want, legal: e.minute, reasons: e.reasons.map((x) => x.why), cites: e.reasons.map((x) => x.cite) }); }
     };
     one("Last-mile start", "lm_start_h", state.sc.lm_vehicle);
     one("Road truck start", "road_tour_start_h", state.sc.road_vehicle);

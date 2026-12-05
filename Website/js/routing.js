@@ -121,38 +121,50 @@
     const pos = nodes.map((x) => [x.lat, x.lon]);
     // D: kilometres, TM: drive minutes. On the road network both come from the fastest street route
     // (one-way streets make them asymmetric); otherwise straight line x detour factor at the vehicle's city speed.
-    const D = new Float64Array(n * n), TM = new Float64Array(n * n);
-    let straightPairs = 0;
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      if (i === j) continue;
-      const o = i * n + j;
-      if (road) {
-        const sec = road.mat.T[nodes[i].pidx * road.mat.n + nodes[j].pidx];
-        if (isFinite(sec)) {
-          D[o] = road.mat.M[nodes[i].pidx * road.mat.n + nodes[j].pidx] / 1000;
-          TM[o] = sec / road.urban / 60;
+    /** Distance (km) and drive-minute tables between all nodes for one street matrix (null = straight line x detour factor). */
+    function buildDT(mat) {
+      const D = new Float64Array(n * n), TM = new Float64Array(n * n);
+      let straightPairs = 0;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const o = i * n + j;
+        if (mat) {
+          const sec = mat.T[nodes[i].pidx * mat.n + nodes[j].pidx];
+          if (isFinite(sec)) {
+            D[o] = mat.M[nodes[i].pidx * mat.n + nodes[j].pidx] / 1000;
+            TM[o] = sec / road.urban / 60;
+            continue;
+          }
+          straightPairs++;
+        }
+        if (strict && mat) { // regulation layer on: a pair with no legal street route is never joined by a straight line
+          D[o] = 1e5; TM[o] = 1e5;
           continue;
         }
-        straightPairs++;
+        D[o] = havKm(pos[i], pos[j]) * detour;
+        TM[o] = D[o] / kmh * 60;
       }
-      if (strict && road) { // regulation layer on: a pair with no legal street route is never joined by a straight line
-        D[o] = 1e5; TM[o] = 1e5;
-        continue;
-      }
-      D[o] = havKm(pos[i], pos[j]) * detour;
-      TM[o] = D[o] / kmh * 60;
+      return { D, TM, straightPairs };
     }
+    let cur = buildDT(road ? road.mat : null);
+    const straightPairs = cur.straightPairs;
+    const dtCache = new Map();
+    const base = cur; // the conservative table (arcs that are illegal at any time of the day stay closed)
     if (straightPairs && strict) warnings.push(`${straightPairs} stop pairs have no LEGAL street route for ${vehicle.name} (one-way streets, vehicle limits or regulations): they are never combined in one tour and no straight line is drawn`);
     else if (straightPairs) warnings.push(`${straightPairs} stop pairs have no street route for ${vehicle.name} (one-way streets or an HGV ban): straight line x detour factor used for them`);
-    const dist = (i, j) => D[i * n + j];
-    const tmin = (i, j) => TM[i * n + j];
+    const dist = (i, j) => cur.D[i * n + j];
+    const tmin = (i, j) => cur.TM[i * n + j];
     const service = nodes.map((x) => (x.hub ? 0 : P.stop_service_fixed_min + x.eup * P.stop_service_min_per_eup));
     const win = nodes.map((x) => [x.ws * 60, x.we * 60]);
 
     let startH = vehicle.hgv ? Math.max(P.lm_start_h, P.hgv_night_ban_end_h) : P.lm_start_h;
-    if (startMin !== undefined && startMin !== null) startH = Math.max(startH, startMin / 60); // regulations: earliest legal start
     const fullLoadMin = P.loading_fixed_min + capUnits * step * P.loading_per_eup_min;
-    const departEarliest = startH * 60 + fullLoadMin;
+    let departEarliest = startH * 60 + fullLoadMin;
+    // regulations: the earliest legal minute limits DRIVING, so it bounds the departure from the hub (loading at the hub may happen before it)
+    if (startMin !== undefined && startMin !== null && startMin > departEarliest) {
+      departEarliest = startMin;
+      startH = (departEarliest - fullLoadMin) / 60;
+    }
     const maxShiftMin = P.max_shift_h * 60;
     const tourMax = maxShiftMin - fullLoadMin;
     win[0] = [startH * 60, 24 * 60];
@@ -170,6 +182,40 @@
       }
       drive += tmin(prev, 0); km += dist(prev, 0);
       return { arr, ret: t + tmin(prev, 0), wait, drive, km };
+    }
+    // same walk as simulate(), but each leg uses the street table that is legal during that leg (road.matFor); tables are shared per 10-minute slot
+    const tdCache = new Map();
+    function tableAt(t0, t1) {
+      const key = Math.floor(t0 / 10) + "-" + Math.floor(t1 / 10);
+      let hit = tdCache.get(key);
+      if (!hit) {
+        const m = road.matFor(t0, t1);
+        hit = m && m !== road.mat ? { m, dt: dtCache.get(m) || (dtCache.set(m, buildDT(m)), dtCache.get(m)) } : { m: road.mat, dt: base };
+        tdCache.set(key, hit);
+      }
+      return hit;
+    }
+    function simulateTD(seq, depart) {
+      let t = depart, prev = 0, wait = 0, drive = 0, km = 0;
+      const arr = [], mats = [], legMin = [];
+      const leg = (a, b) => {
+        const est = base.TM[a * n + b] * 1.1 + 2; // the conservative table is the slowest, so this bounds the leg
+        const h = tableAt(t, t + est);
+        let tm = h.dt.TM[a * n + b], d = h.dt.D[a * n + b], m = h.m;
+        if (tm >= 1e5) { tm = base.TM[a * n + b]; d = base.D[a * n + b]; m = road.mat; }
+        mats.push(m); legMin.push(tm); drive += tm; km += d;
+        return tm;
+      };
+      for (const node of seq) {
+        t += leg(prev, node);
+        if (t > win[node][1] + 1e-6) return null;
+        if (t < win[node][0]) { wait += win[node][0] - t; t = win[node][0]; }
+        arr.push(t);
+        t += service[node];
+        prev = node;
+      }
+      const back = leg(prev, 0);
+      return { arr, ret: t + back, wait, drive, km, mats, legMin };
     }
     function latestDeparture(seq, lo, hi) {
       if (!simulate(seq, lo)) return null;
@@ -281,14 +327,49 @@
         if (!sim || sim.ret - s.start > maxShiftMin + 1e-6) continue;
         if (!best || s.end > best.end) { best = s; bestDep = dep; }
       }
-      const dep = best ? bestDep : noWait;
-      const sim = simulate(t.seq, dep) || simulate(t.seq, departEarliest);
-      Object.assign(t, { depart: dep, arr: sim.arr, ret: sim.ret, wait: sim.wait, drive: sim.drive, km: sim.km });
+      let dep = best ? bestDep : noWait;
+      let sim = simulate(t.seq, dep) || simulate(t.seq, departEarliest);
+      // sequence: among orders that are not longer to drive, take the one that delivers the most pallets earliest (all stops stay in their windows)
+      if (strict && sim && t.seq.length > 2) {
+        const early = (sm, q) => q.reduce((acc, node, k) => acc + nodes[node].eup * sm.arr[k], 0);
+        const ok2 = (sm) => sm && sm.drive <= sim.drive + 1e-6 && sm.ret - dep <= tourMax + 1e-6 && !(best && sm.ret - best.start > maxShiftMin + 1e-6);
+        for (let guard = 0, better = true; better && guard < 6; guard++) {
+          better = false;
+          const now = early(sim, t.seq);
+          search: for (let i = 0; i < t.seq.length; i++) for (let k = i + 1; k < t.seq.length; k++) {
+            const q = t.seq.slice(0, i).concat(t.seq.slice(i, k + 1).reverse(), t.seq.slice(k + 1));
+            const s2 = simulate(q, dep);
+            if (ok2(s2) && early(s2, q) < now - 1e-6) { t.seq = q; sim = s2; better = true; break search; }
+          }
+        }
+      }
+      let legMats = null, legMinTD = null;
+      // time-aware route choice. The conservative table keeps every street closed that is illegal at ANY hour. Here each leg is driven
+      // on the streets that are legal during THAT leg (its own start and end minute), so a street that is open early or opens later is
+      // used when it makes the leg faster. For a tour that starts a new shift also test waiting for a street that opens soon. The option
+      // with the earliest deliveries wins; every candidate is a legal drive (the audit re-checks every arc at its arrival minute).
+      if (strict && road && road.matFor && sim) {
+        const score = (sm) => t.seq.reduce((acc, node, k) => acc + nodes[node].eup * sm.arr[k], 0);
+        let bestScore = score(sim), bestPick = null;
+        const starts = [dep];
+        if (!best) for (const f of road.flips || []) if (f > dep + 1e-6 && f <= latest + 1e-6 && f < dep + 180) starts.push(f);
+        for (const d of starts) {
+          const s2 = simulateTD(t.seq, d);
+          if (!s2 || s2.km > 1e4) continue;
+          if (best && s2.ret - best.start > maxShiftMin + 1e-6) continue;
+          const sc2 = score(s2);
+          if (sc2 < bestScore - 1e-6) { bestScore = sc2; bestPick = { d, s2 }; }
+        }
+        if (bestPick) { dep = bestPick.d; sim = bestPick.s2; legMats = bestPick.s2.mats; legMinTD = bestPick.s2.legMin; }
+      }
+      Object.assign(t, { depart: dep, arr: sim.arr, ret: sim.ret, wait: sim.wait, drive: sim.drive, km: sim.km, legMats });
       t.svc = t.seq.map((i2) => service[i2]);
       // drive minutes of every leg: hub -> stop 1 -> ... -> last stop -> hub (the simulation moves vehicles by these)
-      t.legMin = [tmin(0, t.seq[0])];
-      for (let k = 1; k < t.seq.length; k++) t.legMin.push(tmin(t.seq[k - 1], t.seq[k]));
-      t.legMin.push(tmin(t.seq[t.seq.length - 1], 0));
+      t.legMin = legMinTD || [tmin(0, t.seq[0])];
+      if (!legMinTD) {
+        for (let k = 1; k < t.seq.length; k++) t.legMin.push(tmin(t.seq[k - 1], t.seq[k]));
+        t.legMin.push(tmin(t.seq[t.seq.length - 1], 0));
+      }
       t.serviceMin = t.svc.reduce((s, x) => s + x, 0);
       if (best) { best.tours.push(i); best.end = t.ret; t.shift = shifts.indexOf(best); }
       else { shifts.push({ tours: [i], start: dep - t.loadMin, end: t.ret }); t.shift = shifts.length - 1; }
@@ -427,6 +508,23 @@
       stops = regulatory.stops;
     }
     const strict = !!(regs && road);
+    if (regs && road && regs.matFor) { road.matFor = (a, b) => regs.matFor(vehicle, a, b); road.flips = regs.flipsFor ? regs.flipsFor(vehicle) : []; }
+    // a stop the vehicle cannot legally reach from the hub and leave again on the street network is never priced (it would be a
+    // placeholder distance): it goes to a legal alternative vehicle or is reported as infeasible
+    const noRoute = (rd, s) => {
+      if (!rd || !rd.mat) return false;
+      const n = rd.mat.n, a = rd.hubIdx, b = 2 + s.cust;
+      return !isFinite(rd.mat.T[a * n + b]) || !isFinite(rd.mat.T[b * n + a]);
+    };
+    const noRouteRec = (s, v) => ({ stop: s, cust: s.cust, name: s.name, status: window.CSTRegs.STATUS.INF, usable: false, vehicle: v.name,
+      reasons: [{ status: window.CSTRegs.STATUS.INF, why: `no legal street route to this address for ${v.name} (the access street is closed or restricted at the arrival time)`, cite: null }] });
+    if (regs && strict) {
+      const keep = [];
+      for (const s of stops) {
+        if (noRoute(road, s)) { const rec = noRouteRec(s, vehicle); regulatory.excluded.push(rec); regulatory.info.set(s.cust, rec); } else keep.push(s);
+      }
+      stops = keep;
+    }
     let volume = 0;
     for (const cu of customers) {
       const c = categories[cu[2]];
@@ -445,11 +543,15 @@
       altFleets = alt.groups.map((g) => {
         const rd = regs.roadFor ? regs.roadFor(g.vehicle) : null;
         const roadAlt = rd && !opts.hubLatLon ? { mat: rd, hubIdx: opts.hub === "edge" ? 1 : 0, urban: P.urban_speed_factor > 0 ? P.urban_speed_factor : 1 } : null;
+        if (roadAlt && regs.matFor) { roadAlt.matFor = (a, b) => regs.matFor(g.vehicle, a, b); roadAlt.flips = regs.flipsFor ? regs.flipsFor(g.vehicle) : []; }
         const startMin = window.CSTRegs.earliestStart(g.vehicle, regs.ctx, regs.kreis, (g.vehicle.hgv ? Math.max(P.lm_start_h, P.hgv_night_ban_end_h) : P.lm_start_h) * 60).minute;
         const capA = capacityUnits(g.vehicle, step, avgW);
         if (capA < 1) return null;
-        const fleet = routeFleet(P, g.vehicle, g.stops, hub, capA, step, roadAlt, startMin, !!roadAlt);
-        return { vehicle: g.vehicle, fleet, stops: g.stops, road: roadAlt };
+        const reach = g.stops.filter((x) => !noRoute(roadAlt, x));
+        g.stops.filter((x) => noRoute(roadAlt, x)).forEach((x) => regulatory.unassigned.push(noRouteRec(x, g.vehicle)));
+        if (!reach.length) return null;
+        const fleet = routeFleet(P, g.vehicle, reach, hub, capA, step, roadAlt, startMin, !!roadAlt);
+        return { vehicle: g.vehicle, fleet, stops: reach, road: roadAlt };
       }).filter(Boolean);
     } else if (regs) regulatory.unassigned = [];
 
@@ -518,26 +620,51 @@
    */
   function planLegal(P, vehicle, customers, categories, opts) {
     const R = window.CSTRegs;
-    // arcs found illegal in earlier plans for the same vehicle and rule context are closed from the start (fewer passes, never less legal)
+    const SL = R && R.SLOT_MIN ? R.SLOT_MIN : 10;
+    // Streets found illegal (or unverified) for a vehicle: arc -> 144 ten-minute slots of the day (1 = not usable). Kept between plans for
+    // the same vehicle and rule context, so later plans start with them closed (fewer passes, never less legal).
     const memKey = (v) => v.name + "|" + JSON.stringify(opts.regs && opts.regs.ctx);
     const mem = opts.memory || new Map();
-    const blocked = new Map();
-    if (opts.regs) for (const v of [vehicle].concat(opts.regs.candidates || [])) { const m = mem.get(memKey(v)); if (m) blocked.set(v.name, new Set(m)); }
+    const vehicles = new Map([vehicle].concat(opts.regs && opts.regs.candidates || []).map((v) => [v.name, v]));
+    const blocked = new Map(); // vehicle name -> Map(arc -> Uint8Array slots)
+    if (opts.regs) for (const v of vehicles.values()) { const m = mem.get(memKey(v)); if (m) blocked.set(v.name, new Map(m)); }
+    // arcs closed at any time inside [t0, t1] (minutes of the day); t1 > 1440 wraps around midnight
+    const badIn = (name, t0, t1) => {
+      const m = blocked.get(name), out = new Set();
+      if (!m) return out;
+      const s0 = Math.floor(t0 / SL), s1 = Math.floor(t1 / SL);
+      for (const [arc, prof] of m) for (let k = s0; k <= s1; k++) if (prof[((k % 144) + 144) % 144]) { out.add(arc); break; }
+      return out;
+    };
+    const roadFor = (v) => (opts.roadsFor ? opts.roadsFor(v, badIn(v.name, 0, 1439)) : null); // conservative: closed at any hour
+    const matFor = (v, t0, t1) => (opts.roadsFor ? opts.roadsFor(v, badIn(v.name, t0, t1)) : null);
+    const flipsFor = (v) => {
+      const m = blocked.get(v.name), set = new Set();
+      if (m) for (const prof of m.values()) for (let k = 1; k < 144; k++) if (prof[k] !== prof[k - 1]) set.add(k * SL);
+      return [...set].sort((a, b) => a - b);
+    };
     let plan = null, audit = null, passes = 0;
-    for (; passes < 5; passes++) {
-      const regs = opts.regs && R && R.ready() ? Object.assign({}, opts.regs, { roadFor: (v) => (opts.roadsFor ? opts.roadsFor(v, blocked.get(v.name)) : null) }) : null;
-      plan = planDay(P, vehicle, customers, categories, Object.assign({}, opts, { regs, roads: opts.roadsFor ? opts.roadsFor(vehicle, blocked.get(vehicle.name)) : opts.roads }));
+    for (; passes < 6; passes++) {
+      const regs = opts.regs && R && R.ready() ? Object.assign({}, opts.regs, { roadFor, matFor, flipsFor }) : null;
+      plan = planDay(P, vehicle, customers, categories, Object.assign({}, opts, { regs, roads: opts.roadsFor ? roadFor(vehicle) : opts.roads }));
       if (!regs || !plan.ok) break;
       audit = auditPlan(plan, P, regs);
       let added = 0;
+      const seen = new Set(); // the same street is usually flagged by many tours in one audit: handle it once per pass
       for (const v of audit.violations.concat(audit.verify.filter((x) => !(x.ev && x.ev.status === R.STATUS.COND && x.ev.permit && x.ev.permit.held.length)))) {
-        const set = blocked.get(v.vehicle) || new Set();
-        if (!set.has(v.arc)) { set.add(v.arc); added++; }
-        blocked.set(v.vehicle, set);
+        const key = v.vehicle + "|" + v.arc;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const veh = vehicles.get(v.vehicle);
+        const m = blocked.get(v.vehicle) || new Map();
+        let prof = m.get(v.arc);
+        if (!prof) { prof = R.arcProfile(veh, regs.ctx, v.e, v.dir, false); m.set(v.arc, prof); added++; }
+        else if (prof.some((x) => !x)) { prof.fill(1); added++; } // used although known to be closed then: close it for the whole day (guarantees progress)
+        blocked.set(v.vehicle, m);
       }
       if (!added) break;
     }
-    if (opts.regs) for (const [name, set] of blocked) mem.set(name + "|" + JSON.stringify(opts.regs.ctx), new Set(set));
+    if (opts.regs) for (const [name, m] of blocked) mem.set(name + "|" + JSON.stringify(opts.regs.ctx), new Map(m));
     if (plan.ok && plan.regulatory) { plan.audit = audit; plan.passes = passes + 1; plan.regulatory.audit = audit; plan.blockedArcs = [...blocked.values()].reduce((s, x) => s + x.size, 0); }
     return plan;
   }
@@ -560,7 +687,7 @@
         for (let k = 0; k + 1 < seq.length; k++) {
           const a = f.nodes[seq[k]], b = f.nodes[seq[k + 1]];
           const start = k === 0 ? t.depart : t.arr[k - 1] + t.svc[k - 1];
-          const la = window.CSTRoads.legArcs(mat, a.pidx, b.pidx);
+          const la = window.CSTRoads.legArcs((t.legMats && t.legMats[k]) || mat, a.pidx, b.pidx);
           if (!la) continue;
           for (const x of la) arcs.push({ e: x.e, dir: x.dir, t: start + x.s0 / urban / 60, endpoint: x.first || x.last });
         }

@@ -71,6 +71,7 @@
     if (/^Speed|^General speed/i.test(t)) { k.ignore = "speed rule (route speeds come from OSM maxspeed)"; return k; }
     if (/Open to all traffic/i.test(t)) { k.ignore = "positive rule: complement of the daytime ban"; return k; }
     if (r.id === "RL044" || r.id === "RL045") { k.legalMax = true; k.limit = true; return k; }
+    if (/no (loading|unloading|stopping)|(loading|unloading) (and (un)?loading )?ban/i.test(t)) { k.noLoading = true; return k; } // driving is allowed, loading / unloading is not
     if (/destination traffic/i.test(t)) { k.destOnly = true; return k; }
     if (/one direction/i.test(t) || /backward/i.test(String(r.direction || ""))) { k.directional = true; k.time = true; return k; }
     k.limit = hasDim && /max(imum)?\b|height|weight|width|length/i.test(t);
@@ -171,6 +172,17 @@
     const res = (status, why, extra) => Object.assign({ status, why, cite: c }, extra || {});
     const tail = r.status === "CONFLICT" ? " Sources conflict; the conservative reading is used." : r.status === "OSM_UNVERIFIED" ? " (OSM data, not officially verified)" : r.status === "UNVERIFIED" ? " (unverified)" : "";
 
+    // loading / unloading ban: passing may be legal, handing over the goods is not (only judged for the delivery address, never for a drive-through)
+    if (k.noLoading) {
+      if (!(where && where.delivery) || unknownClass) return null;
+      const act = windowActive(r, ctx.day, !!ctx.holiday, t);
+      if (act === "unknown") return res(VER, `${r.id} ${r.street_name}: loading / unloading hours are not recorded; not assumed to be allowed.${tail}`);
+      if (!act) return null;
+      const held = permitHeld(r.id, ctx);
+      const why = `${r.id} ${r.street_name}: ${r.restriction_type} ${hhmm(r.from_min)}–${hhmm(r.until_min)}: access may be legal, but loading / unloading is not permitted, so the delivery is not feasible then.${tail}`;
+      return held.length ? res(COND, why + ` Permit ${held.map((x) => x.id).join(", ")} recorded as valid.`, { permit: { needed: held.map((x) => x.id), held: held.map((x) => x.id) } }) : res(INF, why);
+    }
+
     // exemptions recorded in the workbook (RL046 for the national night / Sunday ban)
     for (const ex of r.exempted_by || []) {
       const er = I.rules.get(ex);
@@ -239,11 +251,11 @@
     const out = [];
     const seen = new Set();
     const add = (r, where) => { if (!seen.has(r.id)) { seen.add(r.id); out.push({ r, where }); } };
-    for (const r of I.network) add(r, {});
+    for (const r of I.network) add(r, { delivery: true });
     const edgeIds = (dest && dest.edges) || [];
-    for (const e of edgeIds) for (const [rid] of (I.R.edge_rules[String(e)] || [])) { const r = I.rules.get(rid); if (r) add(r, { edge: e }); }
+    for (const e of edgeIds) for (const [rid] of (I.R.edge_rules[String(e)] || [])) { const r = I.rules.get(rid); if (r) add(r, { edge: e, delivery: true }); }
     const kreis = dest && dest.kreis;
-    for (const r of I.zone) if (r.districts === "ALL" || (kreis && r.districts.includes(kreis)) || !kreis) add(r, { zone: true });
+    for (const r of I.zone) if (r.districts === "ALL" || (kreis && r.districts.includes(kreis)) || !kreis) add(r, { zone: true, delivery: true });
     return out;
   }
 
@@ -274,7 +286,7 @@
     const cuts = new Set([0, 1440]);
     const p = profile(vehicle);
     for (const { r } of destinationRules(dest)) {
-      if (!IDX.kinds.get(r.id).time && !IDX.kinds.get(r.id).destOnly) continue;
+      if (!IDX.kinds.get(r.id).time && !IDX.kinds.get(r.id).destOnly && !IDX.kinds.get(r.id).noLoading) continue;
       for (const x of [r.from_min, r.until_min, r.conservative_until_min]) if (x !== null && x !== undefined) cuts.add(x);
       for (const w of Object.values(r.day_windows || {})) for (const x of w) cuts.add(x);
     }
@@ -426,6 +438,21 @@
     return out;
   }
 
+  /**
+   * When may this vehicle drive one street arc? 144 ten-minute slots of the planning day, 1 = not legal (or not verified) in that
+   * slot. A slot counts as bad when the rules say so at its first OR its last minute, so a drive inside the slot is never assumed legal.
+   */
+  const SLOT_MIN = 10, SLOTS = 144;
+  function arcProfile(vehicle, ctx, e, dir, endpoint) {
+    const bad = new Uint8Array(SLOTS);
+    for (let s = 0; s < SLOTS; s++) {
+      const a = [{ e, dir, t: s * SLOT_MIN, endpoint: !!endpoint }, { e, dir, t: s * SLOT_MIN + SLOT_MIN - 0.01, endpoint: !!endpoint }];
+      const r = audit(vehicle, ctx, a, 0);
+      if (r.violations.length || r.verify.length) bad[s] = 1;
+    }
+    return bad;
+  }
+
   // ------------------------------------------------------------------ vehicle choice
   /** All candidate vehicles for one address at one time, with reason per vehicle. */
   function eligibility(vehicles, dest, ctx, t) {
@@ -444,7 +471,7 @@
   root.CSTRegs = {
     STATUS: { OK, COND, VER, INF }, LABEL, RANK, DAYNAMES, DELIVERY_DIST_M,
     ready: () => !!index(), data, profile, kindOf, windowActive, evalRule, assess, intervals, legalWindow, earliestStart,
-    edgeTable, audit, eligibility, explain, hhmm, worse, destinationRules, permitsOffered,
+    edgeTable, audit, arcProfile, SLOT_MIN, SLOTS, eligibility, explain, hhmm, worse, destinationRules, permitsOffered,
     permits: () => (index() ? index().R.permits : []),
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

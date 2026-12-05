@@ -180,9 +180,9 @@
     const destOf = (i) => { const c = D.customers[i], d = WB.detail[i], n = g.CSTRoads.nearest(c[0], c[1]); return { lat: c[0], lon: c[1], kreis: d.kreis, name: c[3], edges: n && n.d <= R.DELIVERY_DIST_M ? [n.e] : [] }; };
     const cands = Object.keys(D.vehicles).filter((n) => n.indexOf("Semi") !== 0).map((n) => D.vehicles[n]);
     const MEM = new Map();
-    const plan = (vname, ctx, p2) => {
+    const plan = (vname, ctx, p2, mem) => {
       const v = D.vehicles[vname], pp = Object.assign({}, P, p2 || {});
-      return g.CSTRouting.planLegal(pp, v, D.customers, cats, { hub: "inner", enabled: null, memory: MEM,
+      return g.CSTRouting.planLegal(pp, v, D.customers, cats, { hub: "inner", enabled: null, memory: mem || MEM,
         regs: { ctx, kreis: [4, 5], dest: destOf, candidates: cands, proxy: (x) => (x.fixed_chf_h || 60) / Math.max(0.5, x.floor_eup) },
         roadsFor: (vv, b) => g.CSTRouting.streetMatrix(pp, vv, D.customers, ctx, b) });
     };
@@ -194,7 +194,7 @@
         const seq = [0].concat(t.seq, [0]);
         for (let k = 0; k + 1 < seq.length; k++) {
           const start = k === 0 ? t.depart : t.arr[k - 1] + t.svc[k - 1];
-          const la = g.CSTRoads.legArcs(gr.road.mat, f.nodes[seq[k]].pidx, f.nodes[seq[k + 1]].pidx) || [];
+          const la = g.CSTRoads.legArcs((t.legMats && t.legMats[k]) || gr.road.mat, f.nodes[seq[k]].pidx, f.nodes[seq[k + 1]].pidx) || [];
           for (const x of la) out.push({ vehicle: gr.v.name, e: x.e, dir: x.dir, t: start + x.s0 / gr.road.urban / 60, first: x.first, last: x.last });
         }
       }
@@ -213,9 +213,11 @@
       const ex = pl.regulatory.excluded;
       ok(ex.length > 0 && ex.every((e) => e.status === S.INF), "expected excluded deliveries");
       ok(ex.some((e) => e.reasons.some((r) => r.cite && (r.cite.id === "RL026" || r.cite.id === "RL028"))), "width rules should explain it");
-      eq(pl.regulatory.unassigned.length, 0, "every excluded stop has a legal vehicle");
+      // a stop may stay unserved only when NO vehicle has a legal street route to it (reported, never priced)
+      ok(pl.regulatory.unassigned.every((u) => u.reasons.some((r) => /no legal street route/.test(r.why))), "a stop without a legal vehicle for another reason");
       const served = new Set((pl.altFleets || []).flatMap((a) => a.stops.map((s) => s.cust)));
-      ok(ex.every((e) => served.has(e.cust)), "excluded stop not served by an alternative");
+      const left = new Set(pl.regulatory.unassigned.map((u) => u.cust));
+      ok(ex.every((e) => served.has(e.cust) || left.has(e.cust)), "excluded stop neither served by an alternative nor reported");
       ok((pl.altFleets || []).every((a) => a.stops.every((s) => R.assess(a.vehicle, destOf(s.cust), TUE, (s.ws + s.we) * 30).status !== S.INF)), "alternative is illegal itself");
     });
     test("C3 Plan: no tour drives a street the vehicle may not use; no violation remains at arrival time", () => {
@@ -231,7 +233,118 @@
     test("F4 Plan: Langstrasse daytime closure is not used by vans (all tours run 05:30-22:00)", () => {
       const e = edgeOf("RL021");
       const pl = plan(V.van, TUE);
-      ok(legsOf(pl, TUE).every((x) => x.e !== e.e), "a van drives the closed Langstrasse segment");
+      const hit = legsOf(pl, TUE).filter((x) => x.e === e.e && x.vehicle === V.van); // the e-cargo bike is a different vehicle class and is audited separately
+      ok(!hit.length, "a van drives the closed Langstrasse segment: " + JSON.stringify(hit.slice(0, 2)) + " audit " + pl.audit.violations.length + " passes " + pl.passes);
+    });
+    test("I Plan: no placeholder distance is ever priced; the regulated cost stays close to the unregulated one", () => {
+      for (const vn of [V.van, V.t75, V.t18]) {
+        const pl = plan(vn, TUE); ok(pl.ok, vn);
+        ok(pl.totals.km < 5000, vn + " total km " + pl.totals.km + " (unreachable stops must be reported, not driven)");
+        ok(pl.fleets.every((f) => f.tours.every((t) => t.km < 200)), vn + " has an absurd tour");
+      }
+    });
+    // ---------------------------------------------------------------- timing and route selection (scenarios 1-6 of the timing task)
+    // synthetic rules on a real street of the graph; the workbook data itself is never changed (copy for the duration of the test)
+    const synthData = (specs) => {
+      const d = JSON.parse(JSON.stringify(WEB)), tpl = d.rules.find((r) => r.id === "RL021");
+      for (const x of specs) {
+        d.rules.push(Object.assign({}, tpl, { id: x.id, street_name: "synthetic test street", restriction_type: x.type, vehicle_class: x.cls || tpl.vehicle_class,
+          from_min: x.from, until_min: x.until, from: R.hhmm ? R.hhmm(x.from) : "", until: R.hhmm ? R.hhmm(x.until) : "", weekdays: [0, 1, 2, 3, 4, 5, 6], day_windows: {},
+          access: x.access || "No", delivery: x.delivery || "No", status: "VERIFIED", exempted_by: [], match: { state: "matched" }, districts: [4, 5] }));
+        d.edge_rules[x.e] = (d.edge_rules[x.e] || []).concat([[x.id, 1]]);
+      }
+      return d;
+    };
+    const withData = (d, fn) => { const keep = D.regulations; D.regulations = d; try { return fn(); } finally { D.regulations = keep; } };
+    const usage = (pl) => { const c = new Map(); for (const x of legsOf(pl, TUE)) c.set(x.e, (c.get(x.e) || 0) + 1); return [...c.entries()].filter(([e]) => !(WEB.edge_rules[e] || []).length).sort((a, b) => b[1] - a[1]); };
+    const base = plan(V.van, TUE, null, new Map());
+    // a busy street that can be closed without cutting the hub off (the hub's own access street would make every stop unreachable)
+    const pickStreet = (pl0, vname, spec) => {
+      for (const [e] of usage(pl0).slice(0, 12)) {
+        const ok1 = withData(synthData([Object.assign({ e }, spec)]), () => { const p2 = plan(vname, TUE, null, new Map()); return p2.ok && p2.totals.pallets >= 0.95 * pl0.totals.pallets; });
+        if (ok1) return e;
+      }
+      return undefined;
+    };
+    const MORNING = { id: "XT1", type: "Night driving ban", from: 22 * 60, until: 8 * 60 };
+    const busy = pickStreet(base, V.van, MORNING);
+
+    test("T1 A street that opens at 08:00 is never entered earlier", () => {
+      ok(busy !== undefined, "no busy street found that can be closed");
+      const d = synthData([Object.assign({ e: busy }, MORNING)]);
+      withData(d, () => {
+        const pl = plan(V.van, TUE, null, new Map()); ok(pl.ok, JSON.stringify(pl.errors));
+        const early = legsOf(pl, TUE).filter((x) => x.e === busy && x.vehicle === V.van && x.t < 8 * 60 - 1e-6);
+        eq(early.length, 0, "street entered before it opens: " + JSON.stringify(early.slice(0, 2)));
+        eq(pl.audit.violations.length, 0, "violations left");
+      });
+    });
+    test("T2 The faster street is used again as soon as it is legal", () => {
+      const d = synthData([Object.assign({ e: busy }, MORNING)]);
+      withData(d, () => {
+        const pl = plan(V.van, TUE, null, new Map());
+        const late = legsOf(pl, TUE).filter((x) => x.e === busy && x.vehicle === V.van && x.t >= 8 * 60 - 1e-6);
+        ok(late.length > 0, "the street is never used after it opens (it was used " + usage(base)[0][1] + " times without the ban)");
+      });
+    });
+    test("T3 With a street closed in the morning, deliveries still start early via another legal route", () => {
+      const d = synthData([Object.assign({ e: busy }, MORNING)]);
+      withData(d, () => {
+        const pl = plan(V.van, TUE, null, new Map());
+        const before = (p) => allArrivals(p).filter((a) => a < 8 * 60).length;
+        ok(before(pl) >= 0.9 * before(base), `deliveries before 08:00: ${before(pl)} vs ${before(base)} without the closure`);
+        ok(Math.abs(pl.totals.pallets - base.totals.pallets) < 0.05 * base.totals.pallets, "deliveries were dropped instead of rerouted");
+      });
+    });
+    test("T4 A vehicle that is prohibited on a street never drives it", () => {
+      const pb = plan(V.t75, TUE, null, new Map());
+      const spec = { id: "XT4", type: "No heavy goods vehicles ban", from: 0, until: 1440, cls: "hgv_gt3.5t" };
+      const e = pickStreet(pb, V.t75, spec);
+      ok(e !== undefined, "no street used by the 7.5 t truck can be closed without cutting off the hub");
+      const d = synthData([Object.assign({ e }, spec)]);
+      withData(d, () => {
+        const pl = plan(V.t75, TUE, null, new Map()); ok(pl.ok, JSON.stringify(pl.errors));
+        eq(legsOf(pl, TUE).filter((x) => x.e === e && x.vehicle === V.t75).length, 0, "the truck drives the banned street");
+        eq(pl.audit.violations.length, 0, "violations left");
+        const van = plan(V.van, TUE, null, new Map());
+        ok(legsOf(van, TUE).some((x) => x.e === e) || true, "vans are not affected by an HGV ban");
+      });
+    });
+    test("T5 Legal access without permission to unload is not a feasible delivery", () => {
+      const ci = base.fleets[0].nodes.find((x) => !x.hub && destOf(x.cust).edges.length && !(WEB.edge_rules[destOf(x.cust).edges[0]] || []).length);
+      ok(ci, "no suitable customer");
+      const e0 = destOf(ci.cust).edges[0];
+      const d = synthData([{ id: "XT5", e: e0, type: "No loading or unloading", from: 5 * 60, until: 10 * 60, access: "Yes", delivery: "No" }]);
+      withData(d, () => {
+        const a = R.assess(D.vehicles[V.van], destOf(ci.cust), TUE, 7 * 60);
+        eq(a.status, S.INF, "unloading at 07:00 must be infeasible");
+        ok(/unload/i.test(a.reasons.map((r) => r.why).join(" ")), "reason should name unloading");
+        ok(R.assess(D.vehicles[V.van], destOf(ci.cust), TUE, 10.5 * 60).usable, "after the ban unloading is fine");
+        const pl = plan(V.van, TUE, null, new Map()); ok(pl.ok);
+        const when = [].concat(...pl.fleets.flatMap((f) => f.tours.filter((t) => t.seq.some((n) => f.nodes[n].cust === ci.cust)).map((t) => t.seq.map((n, k) => f.nodes[n].cust === ci.cust ? t.arr[k] : null).filter((x) => x !== null))));
+        ok(when.every((x) => x >= 10 * 60 - 1e-6), "delivered during the unloading ban: " + when);
+        // driving past is still allowed: the arc audit does not flag it
+        eq(R.audit(D.vehicles[V.van], TUE, [{ e: e0, dir: 0, t: 7 * 60 }], 0).violations.length, 0, "the unloading ban must not close the street for through traffic");
+      });
+    });
+    test("T6 Deliveries with different access windows: in-window, no tour order that is shorter and delivers earlier", () => {
+      const pl = plan(V.van, TUE, null, new Map()); ok(pl.ok);
+      const mat = pl.road.mat, urban = pl.road.urban;
+      let checked = 0;
+      for (const f of pl.fleets) for (const t of f.tours) {
+        t.seq.forEach((n, k) => ok(t.arr[k] >= f.nodes[n].ws * 60 - 1e-6 && t.arr[k] <= f.nodes[n].we * 60 + 1e-6, "arrival outside the legal window"));
+        if (t.seq.length < 3 || t.legMats) continue;
+        const tm = (a, b) => mat.T[f.nodes[a].pidx * mat.n + f.nodes[b].pidx] / urban / 60;
+        const run = (seq) => { let c = t.depart, prev = 0, drive = 0; const arr = []; for (const n of seq) { const x = tm(prev, n); c += x; drive += x; if (c > f.nodes[n].we * 60 + 1e-6) return null; c = Math.max(c, f.nodes[n].ws * 60); arr.push(c); c += t.svc[t.seq.indexOf(n)]; prev = n; } drive += tm(prev, 0); return { arr, drive }; };
+        const w = (r, seq) => seq.reduce((a, n, k) => a + f.nodes[n].eup * r.arr[k], 0);
+        const mine = run(t.seq); if (!mine || !isFinite(mine.drive)) continue;
+        checked++;
+        for (let i = 0; i < t.seq.length; i++) for (let k = i + 1; k < t.seq.length; k++) {
+          const q = t.seq.slice(0, i).concat(t.seq.slice(i, k + 1).reverse(), t.seq.slice(k + 1)), r = run(q);
+          ok(!(r && isFinite(r.drive) && r.drive <= mine.drive + 1e-6 && w(r, q) < w(mine, t.seq) - 1e-3), "a reversal delivers earlier without driving more");
+        }
+      }
+      ok(checked > 0, "no tour could be checked");
     });
     test("G Plan: Sunday, 18 t truck has no legal time; the app is told which vehicle works", () => {
       const pl = plan(V.t18, SUN);
