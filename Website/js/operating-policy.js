@@ -94,8 +94,8 @@
     }
     Object.assign(r.road_breakdown,roadLines);Object.assign(r.cst_breakdown,cstLines);
     const sum = x => Object.values(x).reduce((s,v)=>s+v,0);
-    r.road_co2=sum(r.road_co2_breakdown);r.cst_co2=sum(r.cst_co2_breakdown);
-    r.co2_saving_pct=r.road_co2?(r.road_co2-r.cst_co2)/r.road_co2:0;r.annual_co2_saving_t=(r.road_co2-r.cst_co2)*demand*P.operating_days_per_year/1000;
+    r.road_co2_kg=sum(r.road_co2_breakdown);r.cst_co2_kg=sum(r.cst_co2_breakdown);
+    r.co2_saving_pct=r.road_co2_kg?(r.road_co2_kg-r.cst_co2_kg)/r.road_co2_kg:0;r.annual_co2_saving_t=(r.road_co2_kg-r.cst_co2_kg)*demand*P.operating_days_per_year/1000;
     r.road_cost=sum(r.road_breakdown);r.cst_cost=sum(r.cst_breakdown);r.cst_cost_excl_main_haul=r.cst_cost-P.main_haul_price_chf_eup;
     r.m_max=r.road_cost-r.cst_cost_excl_main_haul;r.saving=r.road_cost-r.cst_cost;r.saving_pct=r.road_cost?r.saving/r.road_cost:0;
     r.road_cost_per_day=r.road_cost*demand;r.cst_cost_per_day=r.cst_cost*demand;r.annual_saving=r.saving*demand*P.operating_days_per_year;

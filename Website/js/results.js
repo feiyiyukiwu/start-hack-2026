@@ -89,7 +89,7 @@
     $("emissions").innerHTML = `
       <div class="bd-row"><span class="who" style="color:var(--amber)">Direct truck</span><div class="bd-bar">${bar(r.road_co2_breakdown)}</div><span class="tot">${kg(r.road_co2_kg)}</span></div>
       <div class="bd-row"><span class="who" style="color:var(--mint)">CST chain</span><div class="bd-bar">${bar(r.cst_co2_breakdown)}</div><span class="tot">${kg(r.cst_co2_kg)}</span></div>
-      <p class="fine">CST emits <b>${chf(Math.abs(r.co2_saving_pct) * 100, 0)} %</b> ${r.co2_saving_pct >= 0 ? "less" : "more"} per pallet · ${n0(r.annual_co2_saving_t)} t CO<sub>2</sub>-eq saved per year · vehicle-km per pallet: truck ${chf(r.road_km_per_pallet)}, last mile ${chf(r.lm_km_per_pallet)}.
+      <p class="fine">${r.policy && !r.policy.comparable ? "Emission estimates on different or unverified delivery plans; no verified annual saving." : `CST emits <b>${chf(Math.abs(r.co2_saving_pct) * 100, 0)} %</b> ${r.co2_saving_pct >= 0 ? "less" : "more"} per pallet · ${n0(r.annual_co2_saving_t)} t CO<sub>2</sub>-eq saved per year`} · vehicle-km per pallet: truck ${chf(r.road_km_per_pallet)}, last mile ${chf(r.lm_km_per_pallet)}.
       Diesel van and Zurich electricity factors: <b>CST</b> data pack (mobitool, ewz). Other vehicles (energy per km × factor + production) and funicular energy: <b>ASSUMPTION</b>, to replace with mobitool v3.1.</p>
       <div class="bd-legend">${leg("Direct truck", r.road_co2_breakdown)}${leg("CST chain", r.cst_co2_breakdown)}</div>`;
   }
