@@ -238,8 +238,12 @@ def route_key(T, D, units, service, windows, cap, n_veh, depart, tour_max, penal
     return h.hexdigest()[:24]
 
 
+class NotCached(InputError):
+    """Raised with cache_only=True when the routes for these inputs were never solved."""
+
+
 def solve_cached(T, D, units, service, windows, cap, n_veh, depart, tour_max, penalty, limit, sol_limit,
-                 cache_dir: Optional[Path]):
+                 cache_dir: Optional[Path], cache_only: bool = False):
     """solve_vrp_tw with a disk cache in Prototype/outputs/routes/<hash>.json.
 
     Returns (TimedSolution, solve_seconds, cached). With a solution limit the time
@@ -255,6 +259,8 @@ def solve_cached(T, D, units, service, windows, cap, n_veh, depart, tour_max, pe
                     d["solve_s"], True)
         except (ValueError, KeyError, TypeError):
             pass  # unreadable cache entry: solve again and overwrite it
+    if cache_only:
+        raise NotCached("routes for these levers are not pre-computed (run tools/precompute_demo.py)")
     t0 = time.time()
     sol = solve_vrp_tw(T.tolist(), D.tolist(), units, service, windows, cap, n_veh, depart, tour_max, penalty,
                        limit, solution_limit=sol_limit)
@@ -309,7 +315,8 @@ def _customer_matrix(net: RoadNet, customers: Sequence[Customer]):
 def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence[Customer],
                    categories: Mapping[str, Category], overrides: Optional[Mapping[str, float]] = None,
                    time_limit_s: Optional[float] = None, roads_file: Path = ROADS_FILE,
-                   solution_limit: Optional[int] = None, cache_dir: Optional[Path] = ROUTE_CACHE_DIR) -> RoutedPlan:
+                   solution_limit: Optional[int] = None, cache_dir: Optional[Path] = ROUTE_CACHE_DIR,
+                   cache_only: bool = False) -> RoutedPlan:
     """Plan one day of last-mile tours from the hub and return the day totals.
 
     `P` maps parameter names to values (see ROUTED_PARAMS and the product-mix
@@ -410,7 +417,7 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
         sol_limit = int(P["solver_solution_limit"] if solution_limit is None else solution_limit)
         sol, solve_s, cached = solve_cached(T, D, [0] + units, service, windows, cap, n_veh, depart_earliest,
                                             max_shift_min - full_load_min, P["solver_tour_penalty_min"],
-                                            limit, sol_limit, cache_dir)
+                                            limit, sol_limit, cache_dir, cache_only)
         if sol.stopped_by == "time limit" and sol_limit > 0:
             warnings.append(f"solver hit the {limit:g} s safety limit before {sol_limit} solutions: "
                             "result depends on machine speed (raise solver_time_limit_s)")

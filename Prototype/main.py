@@ -100,6 +100,15 @@ class Routed:
         return d
 
     def run(self, vehicle=None, drop_scale=None, hub=None, scenario=None, sensitivity=False, **levers):
+        plan, ov, sc = self.plan(vehicle, drop_scale, hub, scenario, sensitivity, **levers)
+        r, dist = self.price(plan, ov, sc)
+        return r, plan, dist
+
+    def plan(self, vehicle=None, drop_scale=None, hub=None, scenario=None, sensitivity=False, cache_only=False,
+             **levers):
+        """Route the day (solve or read the route cache). Returns (plan, overrides, scenario) for `price`.
+
+        cache_only=True raises lastmile.NotCached instead of solving."""
         sc = scenario or self.scenario
         if vehicle:
             sc = dataclasses.replace(sc, lm_vehicle=vehicle)
@@ -114,13 +123,19 @@ class Routed:
         limit = P["sensitivity_time_limit_s"] if sensitivity else self.time_limit
         sols = P["sensitivity_solution_limit"] if sensitivity else P["solver_solution_limit"]
         plan = plan_last_mile(P, self.vehicles[sc.lm_vehicle], self.customers, self.categories, ov,
-                              limit, solution_limit=int(sols))
+                              limit, solution_limit=int(sols), cache_only=cache_only)
         self.runs += 1
         self.cached += plan.cached
+        return plan, ov, sc
+
+    def price(self, plan, ov, sc, **price_levers):
+        """Cost per pallet for a routed plan. `price_levers` (e.g. main_haul_price_chf_eup, wage_factor,
+        switch_night_premium) do not change the routes, so this is instant. Returns (Result, district overrides)."""
+        ov = {**ov, **price_levers}
         dist = self.district_overrides(plan.totals, ov)
-        r = evaluate(P, self.vehicles, sc, {**ov, **dist}, lastmile=plan.totals)
+        r = evaluate(self.params, self.vehicles, sc, {**ov, **dist}, lastmile=plan.totals)
         r.warnings.extend(plan.warnings)
-        return r, plan, dist
+        return r, dist
 
 
 def solve_note(plan) -> str:

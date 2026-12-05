@@ -2,5 +2,7 @@
 numpy==2.0.2
 scipy==1.13.1
 ortools==9.15.6755
+# Live demo app (Prototype/app.py); brings pandas, altair and pydeck
+streamlit==1.50.0
 # Only for tools/fetch_customers.py (rebuilding the OSM customer cache)
 osmnx==2.0.7
