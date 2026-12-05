@@ -1,0 +1,272 @@
+[
+ [
+  "REGULATORY OVERVIEW – most important rules for CST deliveries in Zurich Kreis 1, 4 and 5",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  "Accessed 2026-12-05. General Swiss rules are labelled District = «All» and are NOT Zurich-specific. OSM = OpenStreetMap, not an official source.",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  "District",
+  "Regulation category",
+  "Regulation",
+  "Affected vehicle categories",
+  "Applicable time period",
+  "Operational implication for CST",
+  "Source",
+  "Verification status"
+ ],
+ [
+  "Kreis 1",
+  "Access / time window",
+  "Altstadt pedestrian zones: goods handling only 05:00–12:00; driving ban 12:00–05:00",
+  "All vehicles incl. bicycles",
+  "Daily 05:00–12:00",
+  "Plan all Old-Town drops in the early wave; afternoon top-ups need permits or on-foot trolley from zone edge",
+  "S01; S04; S05",
+  "Verified – official source"
+ ],
+ [
+  "Kreis 1",
+  "Access permit",
+  "Annual / day access permits for pedestrian zones (residents, businesses, private parking)",
+  "Motor vehicles",
+  "Outside 05:00–12:00",
+  "CST operator eligibility unclear – clarify with DAV before relying on afternoon access",
+  "S05; S02",
+  "Verified – official source"
+ ],
+ [
+  "Kreis 1",
+  "Speed",
+  "Walking pace in pedestrian zones; pedestrians have priority",
+  "All exempted vehicles",
+  "Always",
+  "Use very low speed (e.g. 5–6 km/h) in routing for zone segments",
+  "S02; S03",
+  "Verified – official source"
+ ],
+ [
+  "Kreis 1",
+  "Parking / loading",
+  "Access to pedestrian zone does not allow parking; loading only",
+  "All vehicles",
+  "Always",
+  "Model service time but no dwell beyond unloading",
+  "S01; S02",
+  "Verified – official source"
+ ],
+ [
+  "Kreis 1",
+  "Night ban",
+  "Zähringer-/Häringstrasse night ban 22:00–05:00 (permit C1)",
+  "Cars & motorcycles",
+  "22:00–05:00",
+  "Early wave before 05:00 not possible there without permit",
+  "S05; S25",
+  "Verified – official source"
+ ],
+ [
+  "Kreis 1",
+  "Weight / height (street)",
+  "Lindenhofstrasse 11 t; heights 3.9 m (Auf der Mauer, Hirschengraben), 4.3 m (Nüschelerstrasse); Schifflände passage 3.2 m",
+  "Trucks",
+  "Always",
+  "Exclude 18 t trucks from Lindenhof; check box-truck heights",
+  "S23",
+  "OSM data – not officially verified"
+ ],
+ [
+  "Kreis 1",
+  "Facility limits",
+  "Public garages 1.90–2.40 m (City Parking Gessnerallee 2.10 m, Urania 2.10 m)",
+  "Vans/trucks",
+  "Always",
+  "Garages unusable as transfer points for standard vans",
+  "S23",
+  "OSM data – not officially verified"
+ ],
+ [
+  "Kreis 1",
+  "Planned change",
+  "Nieder-/Oberdorf: extension of pedestrian-zone regime; official loading places removed",
+  "All",
+  "Future",
+  "Monitor project; affects Altstadt right-bank access routes",
+  "S24",
+  "Planned / not in force"
+ ],
+ [
+  "Kreis 4",
+  "Access / time window",
+  "Langstrasse Brauer–Dienerstrasse closed 05:30–22:00 except bus, taxi, bicycle – deliveries not exempt",
+  "Cars, vans, trucks",
+  "05:30–22:00",
+  "Route deliveries via side streets (Ankerstrasse/Kanonengasse diversion); Langstrasse usable 22:00–05:30",
+  "S06; S07",
+  "Verified – official source"
+ ],
+ [
+  "Kreis 4",
+  "Night ban",
+  "Langstrasse quarter west (H1) night ban 22:00–05:30",
+  "Cars & motorcycles",
+  "22:00–05:30",
+  "Restaurant/supermarket drops in H1 not before 05:30 without permit",
+  "S05; S06",
+  "Verified – official source"
+ ],
+ [
+  "Kreis 4",
+  "Width / weight (street)",
+  "Freischützgasse & Reitergasse max width 2.5 m; Stauffacherstrasse bridge 28 t; Begegnungszonen 20 km/h (Eisgasse, Tellstrasse)",
+  "Trucks",
+  "Always",
+  "Exclude trucks ≥ 2.55 m from width-limited streets",
+  "S23",
+  "OSM data – not officially verified"
+ ],
+ [
+  "Kreis 5",
+  "Night ban",
+  "Inner Kreis 5 and Zollstrasse quarter night bans – hours conflict (22–03 vs 22–05 vs 22–05:30)",
+  "Cars & motorcycles",
+  "22:00–03:00/05:00/05:30",
+  "Use 05:30 as conservative earliest access until DAV confirms",
+  "S05; S08; S09; S06",
+  "Conflict – see conditions"
+ ],
+ [
+  "Kreis 5",
+  "Truck access (street)",
+  "Hardturmstrasse west: trucks destination only (OSM)",
+  "Trucks > 3.5 t",
+  "Always",
+  "No through-routing of trucks; deliveries to Hardturm addresses allowed",
+  "S23",
+  "OSM data – not officially verified"
+ ],
+ [
+  "Kreis 5",
+  "Height (street)",
+  "Maschinenstrasse 2.0 m; Limmatstrasse underpass 4.5 m",
+  "Vans/trucks",
+  "Always",
+  "Avoid Maschinenstrasse with vans",
+  "S23",
+  "OSM data – not officially verified"
+ ],
+ [
+  "All",
+  "Night / Sunday ban",
+  "Vehicles > 3.5 t banned 22:00–05:00 and on Sundays/holidays (national)",
+  "Trucks > 3.5 t, articulated > 5 t",
+  "22:00–05:00; Sundays",
+  "18 t / 7.5 t trucks can only start at 05:00; vans ≤ 3.5 t and zero-emission ≤ 4.25 t may run earlier (subject to local night bans)",
+  "S10; S28; S29",
+  "Verified – official source"
+ ],
+ [
+  "All",
+  "Exemption",
+  "Zero-emission heavy vehicles ≤ 4,250 kg exempt from night/Sunday ban",
+  "E-vans 3.5–4.25 t",
+  "Always",
+  "Heavier e-vans can be used in the early wave; e-trucks > 4.25 t are not exempt",
+  "S12",
+  "Verified – official source"
+ ],
+ [
+  "All",
+  "Speed",
+  "General 50 km/h in built-up areas; Tempo-30 and 20 zones signposted",
+  "All",
+  "Always",
+  "Use OSM maxspeed per segment; speeds in flux after mobility initiative",
+  "S15; S27",
+  "Verified – official source"
+ ],
+ [
+  "All",
+  "Dimensions / weights",
+  "Legal max height 4.00 m, width 2.55 m (2.60 m climate-controlled), length 12 m (articulated 16.50 m); 18 t two-axle",
+  "All",
+  "Always",
+  "Refrigerated bodies 2.60 m are blocked by 2.5 m width limits",
+  "S13; S14",
+  "Verified – official source"
+ ],
+ [
+  "All",
+  "Loading",
+  "Stopping for goods handling allowed under no-parking sign and briefly on sidewalks; not under no-stopping sign without supplement",
+  "All",
+  "Always",
+  "Prefer side streets/no-parking zones for stops; never block tram/bus lanes",
+  "S16; S17",
+  "Verified – official source"
+ ],
+ [
+  "All",
+  "Noise",
+  "Night rest 22:00–07:00 (summer Fri/Sat 23:00–07:00)",
+  "All activities",
+  "22:00–07:00",
+  "Early-morning deliveries must avoid disturbing noise (quiet equipment, no engine idling)",
+  "S20; S31",
+  "Verified – official source"
+ ],
+ [
+  "All",
+  "Environment",
+  "No environmental (low-emission) zone identified for Zurich; only Geneva operates Stick'AIR",
+  "All",
+  "—",
+  "No access restriction by emission class assumed – but absence not confirmed by an official Zurich source",
+  "S28 (context)",
+  "Unverified"
+ ],
+ [
+  "All",
+  "Cargo bikes",
+  "Slow e-cargo bikes ≤ 25 km/h, width ≤ 1 m, ≤ 250 kg; heavy e-cargo bikes ≤ 450 kg; general driving ban in pedestrian zones also applies to bicycles",
+  "Cargo bikes",
+  "Always",
+  "Cargo bikes need the same 05:00–12:00 window in pedestrian zones unless exempt",
+  "S22; S01",
+  "Verified – official source"
+ ],
+ [
+  "All",
+  "Permits / governance",
+  "New Parkkartenverordnung from 01.01.2027; extended trade permits blocked; all annual access permits to be renewed by 15.01.2027",
+  "Permit holders",
+  "2027",
+  "Plan permit renewal; do not rely on sidewalk parking for CST",
+  "S19; S18",
+  "Verified – official source"
+ ]
+]

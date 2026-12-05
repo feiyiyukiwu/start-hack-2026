@@ -101,7 +101,7 @@
     "driver_h", "pre_deadline_vehicle_h", "driver_night_h", "unserved_stops", "unserved_eup", "split_stops"];
 
   /** Route one fleet over `stops` from `hub`. All times in minutes after midnight. */
-  function routeFleet(P, vehicle, stops, hub, capUnits, step, road) {
+  function routeFleet(P, vehicle, stops, hub, capUnits, step, road, startMin, strict) {
     const warnings = [];
     const detour = P.routing_detour_factor > 0 ? P.routing_detour_factor : 1;
     const kmh = vehicle.city_kmh;
@@ -135,16 +135,22 @@
         }
         straightPairs++;
       }
+      if (strict && road) { // regulation layer on: a pair with no legal street route is never joined by a straight line
+        D[o] = 1e5; TM[o] = 1e5;
+        continue;
+      }
       D[o] = havKm(pos[i], pos[j]) * detour;
       TM[o] = D[o] / kmh * 60;
     }
-    if (straightPairs) warnings.push(`${straightPairs} stop pairs have no street route for ${vehicle.name} (one-way streets or an HGV ban): straight line x detour factor used for them`);
+    if (straightPairs && strict) warnings.push(`${straightPairs} stop pairs have no LEGAL street route for ${vehicle.name} (one-way streets, vehicle limits or regulations): they are never combined in one tour and no straight line is drawn`);
+    else if (straightPairs) warnings.push(`${straightPairs} stop pairs have no street route for ${vehicle.name} (one-way streets or an HGV ban): straight line x detour factor used for them`);
     const dist = (i, j) => D[i * n + j];
     const tmin = (i, j) => TM[i * n + j];
     const service = nodes.map((x) => (x.hub ? 0 : P.stop_service_fixed_min + x.eup * P.stop_service_min_per_eup));
     const win = nodes.map((x) => [x.ws * 60, x.we * 60]);
 
-    const startH = vehicle.hgv ? Math.max(P.lm_start_h, P.hgv_night_ban_end_h) : P.lm_start_h;
+    let startH = vehicle.hgv ? Math.max(P.lm_start_h, P.hgv_night_ban_end_h) : P.lm_start_h;
+    if (startMin !== undefined && startMin !== null) startH = Math.max(startH, startMin / 60); // regulations: earliest legal start
     const fullLoadMin = P.loading_fixed_min + capUnits * step * P.loading_per_eup_min;
     const departEarliest = startH * 60 + fullLoadMin;
     const maxShiftMin = P.max_shift_h * 60;
@@ -323,6 +329,58 @@
     return String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
   }
 
+  // ---------------------------------------------------------------- regulation layer (js/regulations.js)
+  /**
+   * Hard legal filter on the stops of one vehicle.
+   * regs: { ctx: {day, holiday, permits}, dest(cust) -> {kreis, edges, lat, lon}, kreis: [districts] }
+   * Returns { stops (legal, windows narrowed to the legal interval), flagged, excluded, startMin, adjustments, info }.
+   */
+  function applyRegulations(P, vehicle, stops, regs) {
+    const RG = window.CSTRegs, ST = RG.STATUS;
+    const baseStart = (vehicle.hgv ? Math.max(P.lm_start_h, P.hgv_night_ban_end_h) : P.lm_start_h) * 60;
+    const st = RG.earliestStart(vehicle, regs.ctx, regs.kreis, baseStart);
+    const out = { stops: [], flagged: [], excluded: [], startMin: st.minute, wantedStartMin: baseStart, adjustments: [], noLegalTime: st.none, info: new Map() };
+    if (st.adjusted) out.adjustments.push({ what: "start", from: baseStart, to: st.minute, reasons: st.reasons.map((r) => r.why) });
+    if (st.none) out.adjustments.push({ what: "no legal start", reasons: st.reasons.map((r) => r.why) });
+    for (const stop of stops) {
+      const dest = regs.dest(stop.cust);
+      const w = RG.legalWindow(vehicle, dest, regs.ctx, Math.max(stop.ws * 60, st.minute), stop.we * 60);
+      const rec = { cust: stop.cust, name: stop.name, status: w.status, usable: w.usable, reasons: w.reasons, next: w.next, window: [w.a, w.b], wanted: [stop.ws * 60, stop.we * 60], vehicle: vehicle.name };
+      out.info.set(stop.cust, rec);
+      if (st.none || w.none || !(w.b > w.a)) {
+        out.excluded.push(Object.assign({ stop }, rec, { status: st.none && w.status === ST.OK ? ST.INF : w.status, reasons: st.none ? st.reasons.map((r) => r) .concat(w.reasons || []) : w.reasons }));
+        continue;
+      }
+      const legal = Object.assign({}, stop, { ws: w.a / 60, we: w.b / 60, reg: rec });
+      out.stops.push(legal);
+      if (w.status !== ST.OK) out.flagged.push(rec);
+    }
+    return out;
+  }
+
+  /** Cheapest legal alternative per excluded stop. candidates: vehicle objects; proxy(v): CHF per capacity-hour (lower is better). */
+  function assignAlternatives(P, excluded, main, regs) {
+    const RG = window.CSTRegs, ST = RG.STATUS;
+    const groups = new Map(), unassigned = [];
+    for (const ex of excluded) {
+      const opts = [];
+      for (const v of regs.candidates) {
+        if (v.name === main.name) continue;
+        const startMin = Math.max((v.hgv ? Math.max(P.lm_start_h, P.hgv_night_ban_end_h) : P.lm_start_h) * 60, RG.earliestStart(v, regs.ctx, regs.kreis, P.lm_start_h * 60).minute);
+        const w = RG.legalWindow(v, regs.dest(ex.stop.cust), regs.ctx, Math.max(ex.stop.ws * 60, startMin), ex.stop.we * 60);
+        const early = RG.earliestStart(v, regs.ctx, regs.kreis, startMin);
+        if (w.usable && !early.none && w.b > w.a) opts.push({ v, w, cost: regs.proxy(v) });
+      }
+      opts.sort((a, b) => a.cost - b.cost);
+      if (!opts.length) { unassigned.push(ex); continue; }
+      const pick = opts[0];
+      if (!groups.has(pick.v.name)) groups.set(pick.v.name, { vehicle: pick.v, stops: [], rejected: new Map() });
+      const g = groups.get(pick.v.name);
+      g.stops.push(Object.assign({}, ex.stop, { ws: pick.w.a / 60, we: pick.w.b / 60, reg: Object.assign({}, ex, { stop: undefined, status: pick.w.status, usable: true, assigned: pick.v.name, replaced: main.name }) }));
+    }
+    return { groups: [...groups.values()], unassigned };
+  }
+
   /**
    * Plan one day of last-mile tours.
    * opts: { hub: "inner" | "edge", hubLatLon: [lat, lon] (optional custom), enabled: {category: bool} }
@@ -359,8 +417,16 @@
     if (!(avgW > 0)) return { ok: false, errors: ["no customer has demand > 0"] };
     const cap = capacityUnits(vehicle, step, avgW);
     if (cap < 1) return { ok: false, errors: [`${vehicle.name} cannot carry one ${step}-EUP unit at ${avgW.toFixed(0)} kg/EUP`] };
-    const stops = buildStops(customers, categories, P.drop_scale, P.demand_factor, opts.enabled);
-    if (!stops.length) return { ok: false, errors: ["no deliveries: every customer category is switched off or has no demand"] };
+    const allStops = buildStops(customers, categories, P.drop_scale, P.demand_factor, opts.enabled);
+    if (!allStops.length) return { ok: false, errors: ["no deliveries: every customer category is switched off or has no demand"] };
+    // regulation layer: legal windows, legal start time, vehicle exclusions (hard constraints)
+    const regs = opts.regs && window.CSTRegs && window.CSTRegs.ready() ? opts.regs : null;
+    let regulatory = null, stops = allStops;
+    if (regs) {
+      regulatory = applyRegulations(P, vehicle, allStops, regs);
+      stops = regulatory.stops;
+    }
+    const strict = !!(regs && road);
     let volume = 0;
     for (const cu of customers) {
       const c = categories[cu[2]];
@@ -368,23 +434,50 @@
     }
     volume *= P.demand_factor;
     const ends = new Map();
-    for (const s of stops) ends.set(s.we, (ends.get(s.we) || 0) + 1);
-    const windowMix = [...ends.entries()].sort((a, b) => a[0] - b[0]).map(([e, c]) => [e, c / stops.length]);
+    for (const s of allStops) ends.set(s.we, (ends.get(s.we) || 0) + 1);
+    const windowMix = [...ends.entries()].sort((a, b) => a[0] - b[0]).map(([e, c]) => [e, c / allStops.length]);
+
+    // stops the chosen vehicle may not serve legally: cheapest legal alternative vehicle (own tours, own street matrix)
+    let altFleets = [];
+    if (regs && regulatory.excluded.length) {
+      const alt = assignAlternatives(P, regulatory.excluded, vehicle, regs);
+      regulatory.unassigned = alt.unassigned;
+      altFleets = alt.groups.map((g) => {
+        const rd = regs.roadFor ? regs.roadFor(g.vehicle) : null;
+        const roadAlt = rd && !opts.hubLatLon ? { mat: rd, hubIdx: opts.hub === "edge" ? 1 : 0, urban: P.urban_speed_factor > 0 ? P.urban_speed_factor : 1 } : null;
+        const startMin = window.CSTRegs.earliestStart(g.vehicle, regs.ctx, regs.kreis, (g.vehicle.hgv ? Math.max(P.lm_start_h, P.hgv_night_ban_end_h) : P.lm_start_h) * 60).minute;
+        const capA = capacityUnits(g.vehicle, step, avgW);
+        if (capA < 1) return null;
+        const fleet = routeFleet(P, g.vehicle, g.stops, hub, capA, step, roadAlt, startMin, !!roadAlt);
+        return { vehicle: g.vehicle, fleet, stops: g.stops, road: roadAlt };
+      }).filter(Boolean);
+    } else if (regs) regulatory.unassigned = [];
 
     const nShip = P.shippers_bundled;
     const bundled = P.lm_bundling === 1 || nShip === 1;
     const even = P.bundling_even_split === 1;
-    let fleets;
-    if (bundled) {
-      fleets = [routeFleet(P, vehicle, stops, hub, cap, step, road)];
-    } else if (even) {
-      const one = routeFleet(P, vehicle, stops.map((s) => Object.assign({}, s, { eup: s.eup / nShip })), hub, cap, step, road);
-      for (const f of ADDITIVE) one.totals[f] *= nShip;
-      one.scaled = nShip;
-      fleets = [one];
-    } else {
-      fleets = assignShippers(stops, nShip, P.address_overlap_share).filter((l) => l.length)
-        .map((l) => routeFleet(P, vehicle, l, hub, cap, step, road));
+    const sm = regulatory && regulatory.startMin;
+    let fleets = [];
+    if (stops.length) {
+      if (bundled) {
+        fleets = [routeFleet(P, vehicle, stops, hub, cap, step, road, sm, strict)];
+      } else if (even) {
+        const one = routeFleet(P, vehicle, stops.map((s) => Object.assign({}, s, { eup: s.eup / nShip })), hub, cap, step, road, sm, strict);
+        for (const f of ADDITIVE) one.totals[f] *= nShip;
+        one.scaled = nShip;
+        fleets = [one];
+      } else {
+        fleets = assignShippers(stops, nShip, P.address_overlap_share).filter((l) => l.length)
+          .map((l) => routeFleet(P, vehicle, l, hub, cap, step, road, sm, strict));
+      }
+    }
+    if (!fleets.length) {
+      const noTime = regulatory && regulatory.adjustments.find((a) => a.what === "no legal start");
+      const why = !regulatory ? [] : noTime ? [...new Set(noTime.reasons)].slice(0, 4)
+        : [...new Set(regulatory.excluded.flatMap((e) => (e.reasons || []).filter((r) => r.status === e.status).map((r) => r.why)))].slice(0, 4);
+      const best = altFleets.slice().sort((a, b) => b.fleet.totals.pallets - a.fleet.totals.pallets)[0];
+      return { ok: false, needsVehicle: best ? best.vehicle.name : null, regulatory, vehicle,
+        errors: [`${vehicle.name} may not legally serve any delivery in this plan${best ? "; legal alternative: " + best.vehicle.name : " and no legal alternative vehicle exists"}.`].concat(why) };
     }
     const totals = Object.assign({}, fleets[0].totals);
     if (fleets.length > 1) {
@@ -392,9 +485,92 @@
       totals.mean_lead_h = totals.pallets ? fleets.reduce((s, x) => s + x.totals.mean_lead_h * x.totals.pallets, 0) / totals.pallets : 0;
       totals.last_delivery_h = Math.max(...fleets.map((x) => x.totals.last_delivery_h));
     }
-    Object.assign(totals, { volume_eup: volume, avg_weight_kg: avgW, chilled_share: chilled, window_mix: windowMix, customer_stops: stops.length });
-    const warnings = [...new Set(fleets.flatMap((f) => f.warnings))];
-    return { ok: true, totals, fleets, fleetCount: bundled ? 1 : nShip, hub, warnings, vehicle, road };
+    Object.assign(totals, { volume_eup: volume, avg_weight_kg: avgW, chilled_share: chilled, window_mix: windowMix, customer_stops: allStops.length });
+    const warnings = [...new Set(fleets.flatMap((f) => f.warnings).concat(altFleets.flatMap((a) => a.fleet.warnings.map((w) => `[${a.vehicle.name}] ${w}`))))];
+    if (regs && !road) warnings.push("Regulations: the street network is switched off, so street-level rules (weights, heights, widths, time-dependent streets) cannot be checked on the routes: results are NEEDS_VERIFICATION.");
+    if (regulatory) { regulatory.altFleets = altFleets; regulatory.road = !!road; }
+    return { ok: true, totals, fleets, altFleets, regulatory, fleetCount: bundled ? 1 : nShip, hub, warnings, vehicle, road };
+  }
+
+  /**
+   * Fastest-route matrix hubs + customers on the OSM street graph for one vehicle (null = street routing off or unavailable).
+   * ctx: regulation context {day, holiday, permits} or null; blocked: Set of arcs closed because they were illegal at their arrival time.
+   */
+  function streetMatrix(P, vehicle, customers, ctx, blocked) {
+    if (P.routing_use_roads !== 1 || !vehicle || !window.CSTRoads || !window.CSTRoads.available()) return null;
+    let reg = null;
+    if (ctx && window.CSTRegs && window.CSTRegs.ready()) {
+      const g = window.CSTRoads.build();
+      const t = window.CSTRegs.edgeTable(vehicle, ctx, g.E);
+      let nClosed = 0;
+      for (let e = 0; e < g.E; e++) if (t.closed[e]) nClosed++;
+      const b = blocked || new Set();
+      reg = { closed: t.closed, destOnly: t.destOnly, blocked: b, sig: JSON.stringify([ctx, nClosed, [...b].sort((p, q) => p - q)]) };
+    }
+    const pts = [[P.hub_lat, P.hub_lon], [P.hub_edge_lat, P.hub_edge_lon]].concat(customers.map((c) => [c[0], c[1]]));
+    return window.CSTRoads.matrix(P, vehicle, pts, [P.hub_lat, P.hub_lon, P.hub_edge_lat, P.hub_edge_lon].join(","), reg);
+  }
+
+  /**
+   * planDay + audit loop: plan, check every drive at its arrival time, close the street arcs that were illegal then (and arcs that
+   * cannot be shown to be open, as through routes), plan again. At most 5 passes; what is still illegal after that is reported.
+   * opts.roadsFor(vehicle, blockedArcSet) -> street matrix (or null); opts.regs as for planDay.
+   */
+  function planLegal(P, vehicle, customers, categories, opts) {
+    const R = window.CSTRegs;
+    // arcs found illegal in earlier plans for the same vehicle and rule context are closed from the start (fewer passes, never less legal)
+    const memKey = (v) => v.name + "|" + JSON.stringify(opts.regs && opts.regs.ctx);
+    const mem = opts.memory || new Map();
+    const blocked = new Map();
+    if (opts.regs) for (const v of [vehicle].concat(opts.regs.candidates || [])) { const m = mem.get(memKey(v)); if (m) blocked.set(v.name, new Set(m)); }
+    let plan = null, audit = null, passes = 0;
+    for (; passes < 5; passes++) {
+      const regs = opts.regs && R && R.ready() ? Object.assign({}, opts.regs, { roadFor: (v) => (opts.roadsFor ? opts.roadsFor(v, blocked.get(v.name)) : null) }) : null;
+      plan = planDay(P, vehicle, customers, categories, Object.assign({}, opts, { regs, roads: opts.roadsFor ? opts.roadsFor(vehicle, blocked.get(vehicle.name)) : opts.roads }));
+      if (!regs || !plan.ok) break;
+      audit = auditPlan(plan, P, regs);
+      let added = 0;
+      for (const v of audit.violations.concat(audit.verify.filter((x) => !(x.ev && x.ev.status === R.STATUS.COND && x.ev.permit && x.ev.permit.held.length)))) {
+        const set = blocked.get(v.vehicle) || new Set();
+        if (!set.has(v.arc)) { set.add(v.arc); added++; }
+        blocked.set(v.vehicle, set);
+      }
+      if (!added) break;
+    }
+    if (opts.regs) for (const [name, set] of blocked) mem.set(name + "|" + JSON.stringify(opts.regs.ctx), new Set(set));
+    if (plan.ok && plan.regulatory) { plan.audit = audit; plan.passes = passes + 1; plan.regulatory.audit = audit; plan.blockedArcs = [...blocked.values()].reduce((s, x) => s + x.size, 0); }
+    return plan;
+  }
+
+  /**
+   * Check every drive of a plan against the time-dependent regulations at the minute the vehicle is really on each street.
+   * Returns { violations: [{ vehicle, arc, e, dir, t, ev }], verify: [...], checked }.
+   */
+  function auditPlan(plan, P, regs) {
+    const out = { violations: [], verify: [], checked: 0 };
+    if (!plan || !plan.ok || !regs || !window.CSTRegs || !window.CSTRoads) return out;
+    const each = [{ vehicle: plan.vehicle, fleets: plan.fleets, road: plan.road }]
+      .concat((plan.altFleets || []).map((a) => ({ vehicle: a.vehicle, fleets: [a.fleet], road: a.road })));
+    for (const grp of each) {
+      if (!grp.road || !grp.road.mat) continue;
+      const mat = grp.road.mat, urban = grp.road.urban || 1;
+      const arcs = [];
+      for (const f of grp.fleets) for (const t of f.tours) {
+        const seq = [0].concat(t.seq, [0]);
+        for (let k = 0; k + 1 < seq.length; k++) {
+          const a = f.nodes[seq[k]], b = f.nodes[seq[k + 1]];
+          const start = k === 0 ? t.depart : t.arr[k - 1] + t.svc[k - 1];
+          const la = window.CSTRoads.legArcs(mat, a.pidx, b.pidx);
+          if (!la) continue;
+          for (const x of la) arcs.push({ e: x.e, dir: x.dir, t: start + x.s0 / urban / 60, endpoint: x.first || x.last });
+        }
+      }
+      const r = window.CSTRegs.audit(grp.vehicle, regs.ctx, arcs, 0);
+      out.checked += r.checked;
+      for (const v of r.violations) out.violations.push(Object.assign({ vehicle: grp.vehicle.name, arc: 2 * v.e + v.dir }, v));
+      for (const v of r.verify) out.verify.push(Object.assign({ vehicle: grp.vehicle.name, arc: 2 * v.e + v.dir }, v));
+    }
+    return out;
   }
 
   /** District inputs for the sheet formulas (port of main.Routed.district_overrides). */
@@ -411,6 +587,49 @@
     return d;
   }
 
+  /**
+   * Deliveries the chosen vehicle may not serve legally are driven by a legal alternative vehicle (plan.altFleets). Its cost per
+   * pallet uses the same rate logic as the model (CHF/km, CHF/h without driver + driver at the wage rate, congestion / fuel / chilled
+   * surcharges). The last-mile lines of the main fleet are scaled to its share of the pallets and a separate line is added, so the
+   * total is the average over ALL pallets.
+   */
+  function priceAlternatives(r, P, plan) {
+    const staff = P.staff_cost_chf_h, wage = P.wage_factor ?? 1, chilled = plan.totals.chilled_share || 0;
+    const mainP = plan.totals.pallets;
+    let altP = 0, altCost = 0;
+    const detail = [];
+    for (const a of plan.altFleets) {
+      const v = a.vehicle, t = a.fleet.totals;
+      if (!(t.pallets > 0)) continue;
+      const isBike = v.name === window.CSTModel.E_CARGO_BIKE;
+      const rate = Math.max(0, isBike ? P.ebike_own_cost_chf_h : v.fixed_chf_h - staff);
+      const base = t.km * v.variable_chf_km + t.vehicle_h * rate + t.driver_h * staff * wage;
+      const pct = P.congestion_surcharge * P.switch_congestion * (v.congestion ? 1 : 0) + P.fuel_surcharge_diesel * P.switch_fuel * (v.diesel ? 1 : 0)
+        + P.switch_chilled * P.chilled_vehicle_surcharge * chilled;
+      const cost = base * (1 + pct);
+      altP += t.pallets; altCost += cost;
+      detail.push({ vehicle: v.name, pallets: t.pallets, stops: t.stops, km: t.km, cost, per_pallet: cost / t.pallets });
+    }
+    if (!(altP > 0) || !(mainP > 0)) return;
+    const tot = mainP + altP, share = mainP / tot;
+    let before = 0, after = 0;
+    for (const k of Object.keys(r.cst_breakdown)) {
+      if (/^Last-mile|^Off-hours/.test(k)) { before += r.cst_breakdown[k]; r.cst_breakdown[k] *= share; after += r.cst_breakdown[k]; }
+    }
+    const altLine = altCost / tot;
+    r.cst_breakdown["Last-mile: legal alternative vehicles"] = altLine;
+    const delta = after + altLine - before;
+    r.cst_cost += delta; r.cst_cost_excl_main_haul += delta; r.m_max -= delta;
+    r.saving = r.road_cost - r.cst_cost;
+    r.saving_pct = r.road_cost ? r.saving / r.road_cost : 0;
+    r.verdict = r.saving > 0.005 ? "CST cheaper" : r.saving < -0.005 ? "Road cheaper" : "Equal";
+    r.cst_cost_per_day = r.cst_cost * r.total_eup_per_day;
+    const days = P.operating_days_per_year;
+    r.annual_saving = (r.road_cost - r.cst_cost) * r.total_eup_per_day * days;
+    r.alt_vehicles = detail;
+    r.warnings.push(`${altP.toFixed(1)} of ${tot.toFixed(1)} pallets/day go by a legal alternative vehicle (${detail.map((d) => d.vehicle).join(", ")}): ${plan.vehicle.name} may not serve them. Priced at ${(altLine).toFixed(2)} CHF/pallet on top of the scaled main fleet.`);
+  }
+
   function priceRouted(P, vehicles, scenario, overrides, plan, areaKm2) {
     if (!plan || !plan.ok) return { ok: false, errors: (plan && plan.errors) || ["no routed plan"] };
     const merged = Object.assign({}, P, overrides || {});
@@ -418,8 +637,9 @@
     const dist = districtOverrides(merged, plan.totals, area);
     const r = evaluate(P, vehicles, scenario, Object.assign({}, overrides || {}, dist), plan.totals);
     if (r.ok) { r.warnings = r.warnings.concat(plan.warnings); r.district = dist; }
+    if (r.ok && plan.altFleets && plan.altFleets.length) priceAlternatives(r, P, plan);
     return r;
   }
 
-  window.CSTRouting = { planDay, priceRouted, districtOverrides, districtAreaKm2, havKm, fmtClock };
+  window.CSTRouting = { planDay, planLegal, streetMatrix, auditPlan, priceRouted, districtOverrides, districtAreaKm2, havKm, fmtClock };
 })();

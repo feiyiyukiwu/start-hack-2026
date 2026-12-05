@@ -48,6 +48,8 @@ Customer demand is per restaurant and branch (workbook estimate, labelled ASSUMP
 | `js/data/*.js` | **Generated** from the CSV files (`workbook.js` by `Prototype/tools/build_web_data.py`). Do not edit by hand. |
 | `js/workbook-ui.js` | Hub-candidate and customers-and-demand panels. |
 | `tools/build-data.ps1` | Regenerates `js/data/*.js`. It applies the same rules as `params.py`: one home per name, and a source on every row. |
+| `js/regulations.js`, `js/regulations-ui.js`, `js/data/regulations.js` | Zurich traffic-regulation engine, its panel and its generated data (from the workbook). See [REGULATIONS.md](REGULATIONS.md). |
+| `tests-regulations.html` | Regulation tests A–H in a browser. Headless: `bash Website/tools/run-regs-tests.sh`. |
 | `tests.html` | Golden values from `Prototype/tests/test_costmodel.py`, plus odd-input and routing checks. Open it in a browser; the title shows PASS/FAIL. |
 
 After changing any CSV in `data/` or `Prototype/data/`, run:

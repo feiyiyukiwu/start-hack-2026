@@ -64,6 +64,7 @@
       m.bindTooltip(d
         ? `<b>${escapeHtml(d.name)}</b><br>${escapeHtml(d.type || d.kind)} · Kreis ${d.kreis}<br>${escapeHtml(d.address)}<br>${d.eup_day} pallets/day · window ${escapeHtml(d.window || "")}`
         : `<b>${escapeHtml(c[3] || "(no name)")}</b><br>${c[2].replace("_", " ")}`, { direction: "top" });
+      m.on("click", () => handlers.onCustomerSelect && handlers.onCustomerSelect(i));
       m.addTo(layers.customers);
       return m;
     });

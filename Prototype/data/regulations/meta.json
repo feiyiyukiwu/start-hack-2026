@@ -1,0 +1,17 @@
+{
+ "workbook": "Zurich_Traffic_Regulations_Kreis_1_4_5.xlsx",
+ "sha256": "4d711de0a007a627e340f2d81dbe91198125d0ff6eb4fb247f745669b370d425",
+ "research_date": "2026-12-05 (as stated in the workbook)",
+ "graph_signature": "8156:550cf4f385652ca6",
+ "counts": {
+  "rules": 47,
+  "time_restrictions": 17,
+  "vehicle_classes": 14,
+  "speed_rules": 18,
+  "loading_zones": 6,
+  "permits": 12,
+  "sources": 32,
+  "scenarios": 7
+ },
+ "disclaimer": "Not legal advice. Source: the workbook's own research; confirm with the authorities before operating."
+}

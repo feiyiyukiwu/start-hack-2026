@@ -22,52 +22,113 @@
   const state = {
     P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(),
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
+    // regulation layer: planning day (0 = Monday), public holiday flag and the permits recorded as valid (workbook permit IDs)
+    reg: { enabled: true, day: 1, holiday: false, permits: [], pick: null },
   };
   const wtp = JSON.parse(JSON.stringify(CONTENT.WTP));
   wtp.offered = wtp.services.map(() => true);
   let lastGood = null, clockMin = 240, playing = null, inputsFilter = { q: "", o: "" }, extraNotes = [];
 
+  // ---------------------------------------------------------------- regulation layer
+  const RG = () => (window.CSTRegs && window.CSTRegs.ready() ? window.CSTRegs : null);
+  const regOn = () => !!(RG() && state.reg.enabled);
+  const regCtx = () => ({ day: state.reg.day, holiday: state.reg.holiday, permits: state.reg.permits.slice() });
+  const activeKreis = () => (WB && WB.active_kreis) || [4, 5];
+  const destCache = new Map();
+  /** Delivery address as the engine needs it: district, nearest street piece of the network (within a few tens of metres). */
+  function destOf(i) {
+    if (destCache.has(i)) return destCache.get(i);
+    const c = D.customers[i], det = WB && WB.detail && WB.detail[i] && WB.detail[i].name === c[3] ? WB.detail[i] : null;
+    const near = window.CSTRoads && window.CSTRoads.available() ? window.CSTRoads.nearest(c[0], c[1]) : null;
+    const maxM = RG() ? RG().DELIVERY_DIST_M : 60;
+    const d = { lat: c[0], lon: c[1], kreis: det ? det.kreis : null, address: det ? det.address : c[3], name: c[3],
+      edges: near && near.d <= maxM ? [near.e] : [], edgeDist: near ? near.d : null };
+    destCache.set(i, d);
+    return d;
+  }
   // ---------------------------------------------------------------- street network
   /** Fastest-route matrix between both hubs and all customers on the OSM road graph (null = roads switched off). */
-  function roadMatrix(P, vehicle) {
-    if (P.routing_use_roads !== 1 || !vehicle || !window.CSTRoads || !window.CSTRoads.available()) return null;
-    const pts = [[P.hub_lat, P.hub_lon], [P.hub_edge_lat, P.hub_edge_lon]].concat(D.customers.map((c) => [c[0], c[1]]));
-    return window.CSTRoads.matrix(P, vehicle, pts, [P.hub_lat, P.hub_lon, P.hub_edge_lat, P.hub_edge_lon].join(","));
+  function roadMatrix(P, vehicle, blocked) {
+    return window.CSTRouting.streetMatrix(P, vehicle, D.customers, regOn() ? regCtx() : null, blocked);
   }
 
   // ---------------------------------------------------------------- routing with a small cache
   const planCache = new Map();
+  const blockedMemory = new Map(); // illegal-at-arrival arcs per vehicle and rule context (see CSTRouting.planLegal)
+  const lmCandidates = () => Object.values(D.vehicles).filter((v) => !v.name.startsWith("Semi"));
+  const proxyCost = (P) => (v) => {
+    const hourly = v.name === window.CSTModel.E_CARGO_BIKE ? (P.staff_cost_chf_h || 0) + (P.ebike_own_cost_chf_h || 0) : v.fixed_chf_h;
+    return (hourly + v.variable_chf_km * v.city_kmh) / Math.max(0.5, v.floor_eup);
+  };
+  function regsOpts(P) {
+    if (!regOn()) return null;
+    return { ctx: regCtx(), kreis: activeKreis(), dest: destOf, candidates: lmCandidates(), proxy: proxyCost(P) };
+  }
   function getPlan(P, lmVehicle, hubLocation) {
-    const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats]);
+    const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats, regOn() ? [regCtx()] : 0]);
     if (planCache.has(key)) return planCache.get(key);
     const vehicle = D.vehicles[lmVehicle];
-    const plan = window.CSTRouting.planDay(P, vehicle, D.customers, state.cats,
-      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled, roads: roadMatrix(P, vehicle) });
+    const plan = window.CSTRouting.planLegal(P, vehicle, D.customers, state.cats,
+      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled, regs: regsOpts(P), memory: blockedMemory, roadsFor: (v, blocked) => roadMatrix(P, v, blocked) });
     planCache.set(key, plan);
     if (planCache.size > 40) planCache.delete(planCache.keys().next().value);
     return plan;
   }
 
   function priced(P, sc, mode) {
-    if (mode === "formula") return { result: window.CSTModel.evaluate(P, D.vehicles, sc, {}), plan: getPlanSafe(P, sc) };
-    const plan = getPlanSafe(P, sc);
-    if (!plan.ok) return { result: { ok: false, errors: plan.errors }, plan };
-    return { result: window.CSTRouting.priceRouted(P, D.vehicles, sc, {}, plan, AREA), plan };
+    let plan = getPlanSafe(P, sc);
+    let replaced = null;
+    // the chosen last-mile vehicle may not legally serve any delivery: use the cheapest legal alternative instead (and say so)
+    if (!plan.ok && plan.needsVehicle && plan.needsVehicle !== sc.lm_vehicle) {
+      replaced = sc.lm_vehicle;
+      sc = Object.assign({}, sc, { lm_vehicle: plan.needsVehicle });
+      plan = getPlanSafe(P, sc);
+      if (plan.ok) plan.replaced = replaced;
+    }
+    const out = { sc, replaced };
+    if (mode === "formula") return Object.assign(out, { result: window.CSTModel.evaluate(P, D.vehicles, sc, {}), plan });
+    if (!plan.ok) return Object.assign(out, { result: { ok: false, errors: plan.errors }, plan });
+    return Object.assign(out, { result: window.CSTRouting.priceRouted(P, D.vehicles, sc, {}, plan, AREA), plan });
   }
   function getPlanSafe(P, sc) {
     try { return getPlan(P, sc.lm_vehicle, sc.hub_location); } catch (e) { return { ok: false, errors: ["routing error: " + e.message] }; }
   }
 
+  // ---------------------------------------------------------------- legal operating times
+  let PEcur = null;
+  const PE = () => PEcur || state.P;
+  /**
+   * Start times of the road truck and the last-mile vehicle are pushed to the earliest legal minute (national night / Sunday ban,
+   * local night-ban zones). The user's own value stays in the control; the legal one is what the model uses and is reported.
+   */
+  function legalParams(P) {
+    const adj = [], P2 = Object.assign({}, P);
+    const R = RG();
+    if (!R || !state.reg.enabled) return { P2, adj };
+    const ctx = regCtx();
+    const one = (label, param, vehicleName) => {
+      const v = D.vehicles[vehicleName];
+      if (!v) return;
+      const want = P[param] * 60;
+      const e = R.earliestStart(v, ctx, activeKreis(), want);
+      if (e.none) adj.push({ label, param, vehicle: vehicleName, status: R.STATUS.INF, wanted: want, legal: null, reasons: e.reasons.map((x) => x.why), cites: e.reasons.map((x) => x.cite) });
+      else if (e.adjusted) { P2[param] = e.minute / 60; adj.push({ label, param, vehicle: vehicleName, status: R.STATUS.OK, wanted: want, legal: e.minute, reasons: e.reasons.map((x) => x.why), cites: e.reasons.map((x) => x.cite) }); }
+    };
+    one("Last-mile start", "lm_start_h", state.sc.lm_vehicle);
+    one("Road truck start", "road_tour_start_h", state.sc.road_vehicle);
+    return { P2, adj };
+  }
+
   // ---------------------------------------------------------------- break-even sweeps (sheet formula)
   function sweep(param, xs) {
     return xs.map((x) => {
-      const r = window.CSTModel.evaluate(state.P, D.vehicles, state.sc, { [param]: x });
+      const r = window.CSTModel.evaluate(PE(), D.vehicles, state.sc, { [param]: x });
       return r.ok ? r.m_max : NaN;
     });
   }
   const range = (lo, hi, n) => Array.from({ length: n }, (_, i) => lo + (hi - lo) * i / (n - 1));
   function sweeps() {
-    const P = state.P;
+    const P = PE();
     const one = (param, title, xs, unit, xFmt) => {
       const ys = sweep(param, xs);
       const x0 = P[param];
@@ -88,15 +149,15 @@
   // ---------------------------------------------------------------- comparisons
   function compareHub() {
     const out = {};
-    for (const loc of ["Inner city", "City edge"]) out[loc] = priced(state.P, Object.assign({}, state.sc, { hub_location: loc }), state.mode).result;
+    for (const loc of ["Inner city", "City edge"]) out[loc] = priced(PE(), Object.assign({}, state.sc, { hub_location: loc }), state.mode).result;
     return out;
   }
   function compareBundle(cur) {
-    const N = state.P.shippers_bundled;
+    const N = PE().shippers_bundled;
     if (state.mode === "routed") {
       if (!(N > 1)) return null;
-      const on = state.P.lm_bundling === 1;
-      const alt = priced(Object.assign({}, state.P, { lm_bundling: on ? 0 : 1 }), state.sc, "routed").result;
+      const on = PE().lm_bundling === 1;
+      const alt = priced(Object.assign({}, PE(), { lm_bundling: on ? 0 : 1 }), state.sc, "routed").result;
       const a = on ? cur : alt, b = on ? alt : cur;
       const diff = a.ok && b.ok ? a.cst_cost - b.cst_cost : NaN;
       return {
@@ -104,7 +165,7 @@
         note: isFinite(diff) ? `Bundling ${diff <= 0 ? "saves" : "costs"} <b>${window.CSTResults.chf(Math.abs(diff))} CHF per pallet</b> in the CST chain: fewer, fuller tours to the same customers.` : "",
       };
     }
-    const single = window.CSTModel.evaluate(state.P, D.vehicles, state.sc, { shippers_bundled: 1 });
+    const single = window.CSTModel.evaluate(PE(), D.vehicles, state.sc, { shippers_bundled: 1 });
     if (!(N > 1)) return null;
     const diff = cur.ok && single.ok ? single.cst_cost - cur.cst_cost : NaN;
     return {
@@ -124,15 +185,19 @@
   function compute() {
     window.CSTControls.sync(state);
     let out;
-    try { out = priced(state.P, state.sc, state.mode); } catch (e) { out = { result: { ok: false, errors: ["unexpected error: " + e.message] }, plan: null }; }
+    const lp = legalParams(state.P);
+    PEcur = lp.P2;
+    try { out = priced(PEcur, state.sc, state.mode); } catch (e) { out = { result: { ok: false, errors: ["unexpected error: " + e.message] }, plan: null, sc: state.sc }; }
     const r = out.result;
+    const effState = out.sc && out.sc !== state.sc ? Object.assign({}, state, { sc: out.sc }) : state;
+    if (window.CSTRegUI) window.CSTRegUI.render({ state, effState, plan: out.plan, result: r, adj: lp.adj, replaced: out.replaced, destOf, regCtx, lmCandidates: lmCandidates(), P: PEcur, onChange: schedule });
     const errBox = document.getElementById("errors");
     window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
     const busy = document.getElementById("road-busy");
     if (busy) busy.hidden = true;
-    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, P: state.P });
+    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, P: PEcur });
     if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
-    updateMapCard(out.plan, r);
+    updateMapCard(out.plan, r, effState);
     tick();
     if (!r.ok) {
       errBox.hidden = false;
@@ -144,7 +209,7 @@
     document.getElementById("results").style.opacity = 1;
     lastGood = r;
     const ctx = {
-      state, result: r, plan: out.plan, sweeps: sweeps(), cmpHub: compareHub(), cmpBundle: compareBundle(r),
+      state: effState, result: r, plan: out.plan, sweeps: sweeps(), cmpHub: compareHub(), cmpBundle: compareBundle(r),
       wtp, onWtp: () => window.CSTResults.render(Object.assign(ctx, {})), inputsFilter, extraNotes, clockMin,
     };
     window.CSTResults.render(ctx);
@@ -152,9 +217,9 @@
   }
   let lastCtx = null;
 
-  function updateMapCard(plan, r) {
+  function updateMapCard(plan, r, st) {
     const card = document.getElementById("map-card");
-    const lv = state.sc.lm_vehicle;
+    const lv = (st || state).sc.lm_vehicle;
     if (!plan || !plan.ok) {
       card.innerHTML = `<h4>Routing</h4><div class="row">${window.CSTControls.esc((plan && plan.errors || ["not available"]).join("; "))}</div>`;
       return;
@@ -308,7 +373,7 @@
 
   function start() {
     const selectVehicle = (id) => { window.CSTMap.select(id); if (window.CSTFleet) window.CSTFleet.refresh(); tick(); };
-    window.CSTMap.init({ onHubSelect: selectHub, onVehicleSelect: selectVehicle });
+    window.CSTMap.init({ onHubSelect: selectHub, onVehicleSelect: selectVehicle, onCustomerSelect: (i) => window.CSTRegUI && window.CSTRegUI.selectCustomer(i) });
     if (window.CSTFleet) window.CSTFleet.init({ onSelect: selectVehicle });
     document.querySelectorAll("#sim-speed button").forEach((b) => b.addEventListener("click", () => {
       simSpeed = +b.dataset.s;
