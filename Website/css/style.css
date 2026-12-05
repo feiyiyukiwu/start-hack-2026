@@ -495,3 +495,8 @@ html { scroll-padding-top: 128px; }
 .mix-cmp b { font-size: 16px; color: var(--text); }
 .mix-cmp .best { border-color: var(--mint); background: var(--mint-soft); }
 .mix-cmp .best b { color: var(--mint); }
+
+/* ---------------- consolidation card */
+.consol-gain { color: var(--mint); }
+.consol-note { color: var(--amber); }
+.consol-tours td:nth-child(2) { max-width: 520px; font-size: 12.5px; }

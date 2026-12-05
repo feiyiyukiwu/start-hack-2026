@@ -327,7 +327,7 @@
         eq(R.audit(D.vehicles[V.van], TUE, [{ e: e0, dir: 0, t: 7 * 60 }], 0).violations.length, 0, "the unloading ban must not close the street for through traffic");
       });
     });
-    test("T6 Deliveries with different access windows: in-window, no tour order that is shorter and delivers earlier", () => {
+    test("T6 Deliveries with different access windows: in-window, no tour order that is not longer and delivers earlier", () => {
       const pl = plan(V.van, TUE, null, new Map()); ok(pl.ok);
       const mat = pl.road.mat, urban = pl.road.urban;
       let checked = 0;
@@ -335,16 +335,162 @@
         t.seq.forEach((n, k) => ok(t.arr[k] >= f.nodes[n].ws * 60 - 1e-6 && t.arr[k] <= f.nodes[n].we * 60 + 1e-6, "arrival outside the legal window"));
         if (t.seq.length < 3 || t.legMats) continue;
         const tm = (a, b) => mat.T[f.nodes[a].pidx * mat.n + f.nodes[b].pidx] / urban / 60;
-        const run = (seq) => { let c = t.depart, prev = 0, drive = 0; const arr = []; for (const n of seq) { const x = tm(prev, n); c += x; drive += x; if (c > f.nodes[n].we * 60 + 1e-6) return null; c = Math.max(c, f.nodes[n].ws * 60); arr.push(c); c += t.svc[t.seq.indexOf(n)]; prev = n; } drive += tm(prev, 0); return { arr, drive }; };
+        const run = (seq) => { let c = t.depart, prev = 0, drive = 0; const arr = []; for (const n of seq) { const x = tm(prev, n); c += x; drive += x; if (c > f.nodes[n].we * 60 + 1e-6) return null; c = Math.max(c, f.nodes[n].ws * 60); arr.push(c); c += t.svc[t.seq.indexOf(n)]; prev = n; } drive += tm(prev, 0); return { arr, drive: c + tm(prev, 0) - t.depart }; }; // drive = whole route duration (drive + service + waiting)
         const w = (r, seq) => seq.reduce((a, n, k) => a + f.nodes[n].eup * r.arr[k], 0);
         const mine = run(t.seq); if (!mine || !isFinite(mine.drive)) continue;
         checked++;
         for (let i = 0; i < t.seq.length; i++) for (let k = i + 1; k < t.seq.length; k++) {
           const q = t.seq.slice(0, i).concat(t.seq.slice(i, k + 1).reverse(), t.seq.slice(k + 1)), r = run(q);
-          ok(!(r && isFinite(r.drive) && r.drive <= mine.drive + 1e-6 && w(r, q) < w(mine, t.seq) - 1e-3), "a reversal delivers earlier without driving more");
+          ok(!(r && isFinite(r.drive) && r.drive <= mine.drive + 1e-6 && w(r, q) < w(mine, t.seq) - 1e-3), "a reversal delivers earlier without a longer route");
         }
       }
       ok(checked > 0, "no tour could be checked");
+    });
+    // ---------------------------------------------------------------- multi-customer consolidation (scenarios K1-K10)
+    const TRUCK = V.t18; // 18 t diesel: 30 capacity units of 0.5 EUP, so 10 % / 70 % / 20 % of a load are 3 / 21 / 6 units
+    const capUnitsOf = (pl) => Math.round(pl.totals.capacity_eup / P.capacity_rounding_step_eup);
+    const miniPlan = (idxs, eups, o) => {
+      o = o || {};
+      const cats2 = JSON.parse(JSON.stringify(cats)), c0 = cats2[Object.keys(cats2)[0]];
+      cats2.TEST = Object.assign({}, c0, { eup_per_day: 1, window_start_h: 5, window_end_h: 14 });
+      cats2.NONE = Object.assign({}, c0, { eup_per_day: 0 });
+      const custs = D.customers.map((c, i) => { const k = idxs.indexOf(i); return k < 0 ? [c[0], c[1], "NONE", c[3], 1] : [c[0], c[1], "TEST", c[3], eups[k]]; });
+      (o.win || []).forEach((w, k) => { if (w) { cats2["W" + k] = Object.assign({}, cats2.TEST, { window_start_h: w[0], window_end_h: w[1] }); custs[idxs[k]][2] = "W" + k; } });
+      const pp = Object.assign({}, P, o.p || {});
+      return g.CSTRouting.planLegal(pp, D.vehicles[o.vehicle || TRUCK], custs, cats2, { hub: o.hub || "inner", enabled: null, memory: new Map(),
+        regs: { ctx: o.ctx || TUE, kreis: [4, 5], dest: destOf, candidates: cands, proxy: (x) => (x.fixed_chf_h || 60) / Math.max(0.5, x.floor_eup) },
+        roadsFor: (vv, b) => g.CSTRouting.streetMatrix(pp, vv, D.customers, o.ctx || TUE, b) });
+    };
+    const servedBy = (pl) => { const out = new Map(); pl.fleets.forEach((f) => f.tours.forEach((t, ti) => t.seq.forEach((n) => out.set(f.nodes[n].cust, { f, t, ti })))); (pl.altFleets || []).forEach((a) => a.fleet.tours.forEach((t, ti) => t.seq.forEach((n) => out.set(a.fleet.nodes[n].cust, { f: a.fleet, t, ti, alt: a.vehicle.name })))); return out; };
+    // a cluster of three customers close together that the truck may legally serve
+    const legalIdx = D.customers.map((c, i) => i).filter((i) => destOf(i).edges.length && R.assess(D.vehicles[TRUCK], destOf(i), TUE, 8 * 60).status === S.OK);
+    let cluster = null;
+    for (const a of legalIdx) {
+      if (cluster) break;
+      const near = legalIdx.filter((b) => b !== a && g.CSTRouting.havKm([D.customers[a][0], D.customers[a][1]], [D.customers[b][0], D.customers[b][1]]) < 0.7)
+        .sort((x, y) => g.CSTRouting.havKm([D.customers[a][0], D.customers[a][1]], [D.customers[x][0], D.customers[x][1]]) - g.CSTRouting.havKm([D.customers[a][0], D.customers[a][1]], [D.customers[y][0], D.customers[y][1]])).slice(0, 2);
+      if (near.length < 2) continue;
+      const trio = [a].concat(near), pl = miniPlan(trio, [1.5, 10.5, 3]);
+      if (pl.ok && trio.every((i) => servedBy(pl).has(i) && !servedBy(pl).get(i).alt)) cluster = trio;
+    }
+
+    test("K0 Plan: no tour exceeds the vehicle capacity or a delivery window; no illegal street at its arrival time", () => {
+      for (const vn of [V.van, V.t75]) {
+        const pl = plan(vn, TUE); ok(pl.ok, vn);
+        const cap = capUnitsOf(pl);
+        for (const f of pl.fleets) for (const t of f.tours) {
+          ok(t.units <= cap, `${vn}: tour carries ${t.units} units, capacity ${cap}`);
+          t.seq.forEach((n, k) => ok(t.arr[k] >= f.nodes[n].ws * 60 - 1e-6 && t.arr[k] <= f.nodes[n].we * 60 + 1e-6, "arrival outside the window"));
+          ok(t.metrics && t.metrics.remaining.every((x) => x >= 0 && x <= 1), "remaining load outside 0..100 %");
+        }
+        eq(pl.audit.violations.length, 0, vn + " violations");
+      }
+    });
+    test("K1 10 % + 70 % + 20 % of one truck, same vehicle, legal: one shared tour, load falls to 0", () => {
+      ok(cluster, "no cluster of three legal customers found");
+      const pl = miniPlan(cluster, [1.5, 10.5, 3]); ok(pl.ok, JSON.stringify(pl.errors));
+      const tours = pl.fleets[0].tours;
+      eq(tours.length, 1, "three customers should share one vehicle");
+      eq(tours[0].seq.length, 3);
+      eq(tours[0].units, capUnitsOf(pl), "the load is exactly 100 %");
+      const rem = tours[0].metrics.remaining;
+      ok(Math.abs(rem[2]) < 1e-9 && rem[0] > rem[1] && rem[1] > rem[2], "remaining load after each stop must fall to 0: " + rem);
+      ok(Math.abs(tours[0].metrics.load_start - 1) < 1e-9, "load at start 100 %");
+      ok(pl.consolidation.before.tours === 3 && pl.consolidation.after.tours === 1, "comparison: 3 journeys before, 1 after");
+    });
+    test("K2 Combined demand above the vehicle capacity is split into feasible tours", () => {
+      ok(cluster);
+      const pl = miniPlan(cluster, [6, 7.5, 4.5]); ok(pl.ok); // 40 % + 50 % + 30 % = 120 %
+      const tours = pl.fleets[0].tours, cap = capUnitsOf(pl);
+      ok(tours.length >= 2, "120 % of a vehicle cannot be one tour");
+      ok(tours.every((t) => t.units <= cap), "a tour exceeds the capacity");
+      eq(Math.round(tours.reduce((a, t) => a + t.units, 0)), 36, "all 36 units must still be delivered");
+    });
+    test("K3 Same corridor, different vehicle types: the customer the truck may not serve leaves the truck tour", () => {
+      ok(cluster);
+      const e0 = destOf(cluster[2]).edges[0];
+      const d = synthData([{ id: "XK3", e: e0, type: "No heavy goods vehicles ban", from: 0, until: 1440, cls: "hgv_gt3.5t" }]);
+      withData(d, () => {
+        const pl = miniPlan(cluster, [1.5, 10.5, 3]); ok(pl.ok, JSON.stringify(pl.errors));
+        const sv = servedBy(pl);
+        ok(sv.get(cluster[0]) && !sv.get(cluster[0]).alt && sv.get(cluster[1]) && !sv.get(cluster[1]).alt, "the two open customers stay with the truck");
+        ok(!sv.has(cluster[2]) || sv.get(cluster[2]).alt, "the banned customer must not be on a truck tour");
+        const t1 = sv.get(cluster[0]).t; ok(!t1.seq.some((n) => sv.get(cluster[0]).f.nodes[n].cust === cluster[2]), "banned customer inside the truck tour");
+        eq(pl.audit.violations.length, 0);
+      });
+    });
+    test("K4 Customers metres apart but one street closed in the morning: they are not forced into one tour", () => {
+      ok(cluster);
+      const e1 = destOf(cluster[1]).edges[0];
+      const d = synthData([{ id: "XK4", e: e1, type: "Night driving ban", from: 22 * 60, until: 13 * 60, cls: "motor_vehicle_except_bus_taxi" }]);
+      withData(d, () => {
+        const pl = miniPlan(cluster, [1.5, 3, 3], { win: [[5, 8], null, null] }); ok(pl.ok, JSON.stringify(pl.errors));
+        const sv = servedBy(pl), a = sv.get(cluster[0]), b = sv.get(cluster[1]);
+        ok(a, "customer A served");
+        if (b) {
+          ok(b.t.arr[b.t.seq.findIndex((n) => b.f.nodes[n].cust === cluster[1])] >= 13 * 60 - 1e-6, "B delivered while its street is closed");
+          ok(a.t !== b.t, "A (window until 08:00) and B (open from 13:00) share a tour");
+        }
+        eq(pl.audit.violations.length, 0);
+      });
+    });
+    test("K5 Incompatible delivery windows are not merged into one tour with a long wait", () => {
+      ok(cluster);
+      const pl = miniPlan(cluster.slice(0, 2), [1.5, 1.5], { win: [[5, 7], [11, 12]] }); ok(pl.ok, JSON.stringify(pl.errors));
+      const sv = servedBy(pl); ok(sv.has(cluster[0]) && sv.has(cluster[1]));
+      ok(sv.get(cluster[0]).t !== sv.get(cluster[1]).t, "a vehicle would wait about five hours between the two customers");
+      ok(pl.fleets[0].tours.every((t) => t.wait < 120), "a tour waits more than two hours");
+    });
+    test("K6 Closest-first is not always the fastest order, and the planner picks the fastest", () => {
+      const pl = plan(V.van, TUE); let found = 0;
+      for (const f of pl.fleets) for (const t of f.tours) {
+        if (!t.alts || t.seq.length < 3 || t.legMats) continue;
+        const mat = pl.road.mat, tm = (a, b) => mat.T[f.nodes[a].pidx * mat.n + f.nodes[b].pidx] / pl.road.urban / 60;
+        const closest = t.seq.slice().sort((a, b) => tm(0, a) - tm(0, b));
+        if (closest.join() === t.seq.join()) continue;
+        ok(t.alts.chosen.time <= t.alts.byTime.time + 1e-6, "the chosen order is not the fastest");
+        found++;
+      }
+      ok(found > 0, "no tour where the fastest order differs from closest-first");
+    });
+    test("K7 The shortest-distance order is not always the cheapest; with a cost weight the planner takes the cheapest", () => {
+      const pl = plan(V.van, TUE); const hit = pl.fleets[0].tours.find((t) => t.alts && t.alts.byKm.cost > t.alts.byCost.cost + 1e-6);
+      ok(hit, "no tour where the shortest order is not the cheapest");
+      ok(hit.alts.byKm.km <= hit.alts.byCost.km + 1e-9 && hit.alts.byCost.cost < hit.alts.byKm.cost, "shortest and cheapest must differ");
+      const cw = g.CSTRouting.planLegal(Object.assign({}, P), D.vehicles[V.van], D.customers, cats, { hub: "inner", enabled: null, memory: new Map(), weights: { time: 0, cost: 1, co2: 0 },
+        regs: { ctx: TUE, kreis: [4, 5], dest: destOf, candidates: cands, proxy: (x) => (x.fixed_chf_h || 60) / Math.max(0.5, x.floor_eup) }, roadsFor: (vv, b) => g.CSTRouting.streetMatrix(P, vv, D.customers, TUE, b) });
+      ok(cw.ok); ok(cw.totals.cost_proxy <= pl.totals.cost_proxy + 1e-6, "the cost weight must not make tours dearer");
+    });
+    test("K8 The lowest-CO2 order is not always the fastest; with a CO2 weight the planner takes it", () => {
+      const pl = plan(V.van, TUE); const hit = pl.fleets[0].tours.find((t) => t.alts && t.alts.byCo2 && t.alts.byCo2.co2 < t.alts.byTime.co2 - 1e-6 && t.alts.byCo2.time > t.alts.byTime.time + 1e-3);
+      ok(hit, "no tour where the lowest-CO2 order is slower than the fastest");
+      const cw = g.CSTRouting.planLegal(Object.assign({}, P), D.vehicles[V.van], D.customers, cats, { hub: "inner", enabled: null, memory: new Map(), weights: { time: 0, cost: 0, co2: 1 },
+        regs: { ctx: TUE, kreis: [4, 5], dest: destOf, candidates: cands, proxy: (x) => (x.fixed_chf_h || 60) / Math.max(0.5, x.floor_eup) }, roadsFor: (vv, b) => g.CSTRouting.streetMatrix(P, vv, D.customers, TUE, b) });
+      ok(cw.ok); ok(cw.totals.co2_kg <= pl.totals.co2_kg + 1e-6, "the CO2 weight must not raise emissions");
+    });
+    test("K9 A customer the assigned vehicle may not reach is flagged with the reason, never put in its tour", () => {
+      ok(cluster);
+      const e0 = destOf(cluster[1]).edges[0];
+      const d = synthData([{ id: "XK9", e: e0, type: "No vehicles ban", from: 0, until: 1440, cls: "all_vehicles" }]);
+      withData(d, () => {
+        const pl = miniPlan(cluster, [1.5, 3, 3]); ok(pl.ok, JSON.stringify(pl.errors));
+        const sv = servedBy(pl);
+        ok(!sv.has(cluster[1]), "a customer behind a closed street must not be in any tour");
+        const rec = [].concat(pl.regulatory.excluded, pl.regulatory.unassigned || []).find((x) => x.cust === cluster[1]);
+        ok(rec && rec.reasons && rec.reasons.length, "the customer must be listed with a reason");
+        eq(pl.audit.violations.length, 0);
+      });
+    });
+    test("K10 Two hubs: each hub plan is legal, within capacity, and shares tours on its own streets", () => {
+      ok(cluster);
+      const a = miniPlan(cluster, [1.5, 10.5, 3], { hub: "inner" }), b = miniPlan(cluster, [1.5, 10.5, 3], { hub: "edge" });
+      ok(a.ok && b.ok, "plans failed");
+      for (const pl of [a, b]) {
+        ok(pl.fleets[0].tours.every((t) => t.units <= capUnitsOf(pl)), "capacity");
+        eq(pl.audit.violations.length, 0, "violations");
+        eq(pl.fleets[0].tours.length, 1, "three customers share a vehicle at this hub");
+      }
+      ok(Math.abs(a.totals.km - b.totals.km) > 1e-6, "the two hubs give different routes");
     });
     test("G Plan: Sunday, 18 t truck has no legal time; the app is told which vehicle works", () => {
       const pl = plan(V.t18, SUN);

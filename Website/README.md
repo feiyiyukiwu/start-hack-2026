@@ -51,6 +51,7 @@ Customer demand is per restaurant and branch (workbook estimate, labelled ASSUMP
 | `tools/build-data.ps1` | Regenerates `js/data/*.js`. It applies the same rules as `params.py`: one home per name, and a source on every row. |
 | `js/regulations.js`, `js/regulations-ui.js`, `js/data/regulations.js` | Zurich traffic-regulation engine, its panel and its generated data (from the workbook). See [REGULATIONS.md](REGULATIONS.md). |
 | `tests-regulations.html` | Regulation tests A–H in a browser. Headless: `bash Website/tools/run-regs-tests.sh`. |
+| `js/consolidation-ui.js` | Consolidation card: customers sharing a vehicle, before / after against one vehicle journey per customer, stop-order weights (time, cost, CO₂) with the trade-off table, and every tour with the load left after each stop. The logic is in `routeFleet` in `js/routing.js`. |
 | `tests.html` | Golden values from `Prototype/tests/test_costmodel.py`, plus odd-input and routing checks. Open it in a browser; the title shows PASS/FAIL. |
 
 After changing any CSV in `data/` or `Prototype/data/`, run:

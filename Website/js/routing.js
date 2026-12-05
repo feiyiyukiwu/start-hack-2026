@@ -98,11 +98,12 @@
   }
 
   const ADDITIVE = ["pallets", "stops", "tours", "vehicles", "km", "drive_h", "service_h", "wait_h", "load_h", "vehicle_h",
-    "driver_h", "pre_deadline_vehicle_h", "driver_night_h", "unserved_stops", "unserved_eup", "split_stops"];
+    "driver_h", "pre_deadline_vehicle_h", "driver_night_h", "unserved_stops", "unserved_eup", "split_stops", "cost_proxy", "co2_kg"];
 
   /** Route one fleet over `stops` from `hub`. All times in minutes after midnight. */
-  function routeFleet(P, vehicle, stops, hub, capUnits, step, road, startMin, strict) {
+  function routeFleet(P, vehicle, stops, hub, capUnits, step, road, startMin, strict, mode) {
     const warnings = [];
+    mode = mode || {};
     const detour = P.routing_detour_factor > 0 ? P.routing_detour_factor : 1;
     const kmh = vehicle.city_kmh;
     // nodes: index 0 = hub, then (split) deliveries
@@ -154,6 +155,13 @@
     else if (straightPairs) warnings.push(`${straightPairs} stop pairs have no street route for ${vehicle.name} (one-way streets or an HGV ban): straight line x detour factor used for them`);
     const dist = (i, j) => cur.D[i * n + j];
     const tmin = (i, j) => cur.TM[i * n + j];
+    // cost and emissions of a tour, with the same rates as the rest of the model (vehicle + driver per hour, km cost, life-cycle kg CO2 per km)
+    const isBike = vehicle.name === (window.CSTModel && window.CSTModel.E_CARGO_BIKE);
+    const wage = P.wage_factor ?? 1, staffH = P.staff_cost_chf_h || 0;
+    const rateH = (isBike ? (P.ebike_own_cost_chf_h || 0) : Math.max(0, vehicle.fixed_chf_h - staffH)) + staffH * wage;
+    const perKm = vehicle.variable_chf_km;
+    let co2km = null;
+    try { co2km = window.CSTModel.vehicleCo2KgKm(P, vehicle.name); } catch (e) { co2km = null; }
     const service = nodes.map((x) => (x.hub ? 0 : P.stop_service_fixed_min + x.eup * P.stop_service_min_per_eup));
     const win = nodes.map((x) => [x.ws * 60, x.we * 60]);
 
@@ -304,6 +312,87 @@
       if (cur.length) toursRaw.push(curSeq);
     }
 
+    // ---- baseline "one vehicle journey per customer" (same legal windows, start and streets) for the consolidation comparison
+    if (mode.single) {
+      toursRaw.length = 0;
+      for (let i = 1; i < n; i++) if (!unserved.includes(i)) toursRaw.push([i]);
+    }
+    // ---- consolidation: merge two tours into one when the shared vehicle still fits (capacity, legal windows, shift) and needs less vehicle time
+    if (strict && !mode.single && mode.consolidate !== false && toursRaw.length > 1) {
+      const unitsOf = (seq) => seq.reduce((acc, i) => acc + nodes[i].units, 0);
+      const loadOf = (seq) => P.loading_fixed_min + unitsOf(seq) * step * P.loading_per_eup_min;
+      // vehicle time of a tour = loading + driving + WAITING at windows (leaving as late as the windows allow); service time is the same either way
+      const timeOf = (seq) => {
+        const dep = latestDeparture(seq, departEarliest, 24 * 60);
+        const sm = dep === null ? null : simulate(seq, dep);
+        return sm ? sm.ret - dep + loadOf(seq) : Infinity;
+      };
+      const nearest = (A, B) => { let m = Infinity; for (const a of A) for (const b of B) m = Math.min(m, dist(a, b), dist(b, a)); return m; };
+      for (let pass = 0, again = true; again && pass < 6; pass++) {
+        again = false;
+        for (let i = 0; i < toursRaw.length; i++) {
+          const A = toursRaw[i];
+          if (!A) continue;
+          const near = [];
+          for (let j = 0; j < toursRaw.length; j++) if (j !== i && toursRaw[j] && unitsOf(A) + unitsOf(toursRaw[j]) <= capUnits) near.push([nearest(A, toursRaw[j]), j]);
+          near.sort((x, y) => x[0] - y[0]);
+          for (const [, j] of near.slice(0, 6)) {
+            const seq = orderTour(A.concat(toursRaw[j]));
+            if (!feasible(seq)) continue;
+            if (timeOf(seq) < timeOf(A) + timeOf(toursRaw[j]) - 1e-6) { toursRaw[i] = seq; toursRaw[j] = null; again = true; break; }
+          }
+        }
+        for (let k = toursRaw.length - 1; k >= 0; k--) if (!toursRaw[k]) toursRaw.splice(k, 1);
+      }
+    }
+
+    // ---- consolidation: move single stops between tours, and swap stops, while total vehicle time falls (hard limits unchanged)
+    if (strict && !mode.single && mode.consolidate !== false && toursRaw.length > 1) {
+      const unitsOf2 = (seq) => seq.reduce((acc, i) => acc + nodes[i].units, 0);
+      const loadOf2 = (seq) => P.loading_fixed_min + unitsOf2(seq) * step * P.loading_per_eup_min;
+      const tOf = (seq) => {
+        if (!seq.length) return 0;
+        const dep = latestDeparture(seq, departEarliest, 24 * 60);
+        const sm = dep === null ? null : simulate(seq, dep);
+        return sm ? sm.ret - dep + loadOf2(seq) : Infinity;
+      };
+      const tc = toursRaw.map(tOf);
+      const cen = (seq) => { let a = 0, b = 0; for (const i of seq) { a += pos[i][0]; b += pos[i][1]; } return [a / seq.length, b / seq.length]; };
+      for (let pass = 0, again = true; again && pass < 4; pass++) {
+        again = false;
+        for (let a = 0; a < toursRaw.length; a++) {
+          if (!toursRaw[a]) continue;
+          for (const x of toursRaw[a].slice()) {
+            if (!toursRaw[a] || !toursRaw[a].includes(x)) continue;
+            const rest = toursRaw[a].filter((q) => q !== x);
+            const restSeq = rest.length ? orderTour(rest) : [];
+            const restT = rest.length ? tOf(restSeq) : 0;
+            if (rest.length && !isFinite(restT)) continue;
+            // candidate target tours: the 5 whose centroid is nearest the stop
+            const cand = [];
+            for (let b = 0; b < toursRaw.length; b++) {
+              if (b === a || !toursRaw[b]) continue;
+              if (unitsOf2(toursRaw[b]) + nodes[x].units > capUnits) continue;
+              const c = cen(toursRaw[b]);
+              cand.push([Math.abs(c[0] - pos[x][0]) + Math.abs(c[1] - pos[x][1]), b]);
+            }
+            cand.sort((u, v) => u[0] - v[0]);
+            for (const [, b] of cand.slice(0, 5)) {
+              const nb = orderTour(toursRaw[b].concat([x]));
+              if (!feasible(nb)) continue;
+              const nbT = tOf(nb);
+              if (nbT + restT < tc[a] + tc[b] - 1e-6) {
+                toursRaw[b] = nb; tc[b] = nbT;
+                if (rest.length) { toursRaw[a] = restSeq; tc[a] = restT; } else { toursRaw[a] = null; tc[a] = 0; }
+                again = true; break;
+              }
+            }
+          }
+        }
+        for (let k = toursRaw.length - 1; k >= 0; k--) if (!toursRaw[k]) { toursRaw.splice(k, 1); tc.splice(k, 1); }
+      }
+    }
+
     // ---- timing and shifts (port of schedule_shifts)
     const tours = toursRaw.map((seq) => {
       const units = seq.reduce((s, i) => s + nodes[i].units, 0);
@@ -329,17 +418,38 @@
       }
       let dep = best ? bestDep : noWait;
       let sim = simulate(t.seq, dep) || simulate(t.seq, departEarliest);
-      // sequence: among orders that are not longer to drive, take the one that delivers the most pallets earliest (all stops stay in their windows)
-      if (strict && sim && t.seq.length > 2) {
-        const early = (sm, q) => q.reduce((acc, node, k) => acc + nodes[node].eup * sm.arr[k], 0);
-        const ok2 = (sm) => sm && sm.drive <= sim.drive + 1e-6 && sm.ret - dep <= tourMax + 1e-6 && !(best && sm.ret - best.start > maxShiftMin + 1e-6);
-        for (let guard = 0, better = true; better && guard < 6; guard++) {
-          better = false;
-          const now = early(sim, t.seq);
-          search: for (let i = 0; i < t.seq.length; i++) for (let k = i + 1; k < t.seq.length; k++) {
-            const q = t.seq.slice(0, i).concat(t.seq.slice(i, k + 1).reverse(), t.seq.slice(k + 1));
-            const s2 = simulate(q, dep);
-            if (ok2(s2) && early(s2, q) < now - 1e-6) { t.seq = q; sim = s2; better = true; break search; }
+      // sequence: every order of up to 6 stops is simulated on the real street times. The order with the best weighted score of time, cost and CO2
+      // wins (weights: mode.weights, default time only); ties go to the order that delivers more pallets earlier. Windows and the shift stay hard limits.
+      if (strict && sim && t.seq.length > 1) {
+        const W = mode.weights || { time: 1, cost: 0, co2: 0 };
+        const evalSeq = (q) => {
+          const sm = simulate(q, dep);
+          if (!sm || sm.ret - dep > tourMax + 1e-6 || (best && sm.ret - best.start > maxShiftMin + 1e-6)) return null;
+          const hrs = (sm.ret - dep + t.loadMin) / 60;
+          return { q, sm, time: sm.ret - dep, km: sm.km, cost: sm.km * perKm + hrs * rateH, co2: co2km === null ? null : sm.km * co2km,
+            early: q.reduce((acc, node, k) => acc + nodes[node].eup * sm.arr[k], 0) };
+        };
+        const perms = (arr) => arr.length <= 1 ? [arr] : arr.flatMap((x, i) => perms(arr.slice(0, i).concat(arr.slice(i + 1))).map((r) => [x].concat(r)));
+        // up to 6 stops: every order. More stops: 2-opt reversals of the current order (the full search would explode)
+        const reversals = (q) => { const out = []; for (let i = 0; i < q.length; i++) for (let k = i + 1; k < q.length; k++) out.push(q.slice(0, i).concat(q.slice(i, k + 1).reverse(), q.slice(k + 1))); return out; };
+        const cands = (t.seq.length <= 6 ? perms(t.seq) : reversals(t.seq).concat([t.seq])).map(evalSeq).filter(Boolean);
+        const now = cands.find((c) => c.q.every((x, i) => x === t.seq[i])) || evalSeq(t.seq);
+        if (now && cands.length > 1) {
+          const nt = now.time || 1, nc = now.cost || 1, ng = now.co2 || 1;
+          const score = (c) => W.time * c.time / nt + W.cost * c.cost / nc + (co2km === null ? 0 : W.co2 * c.co2 / ng);
+          const pick = cands.slice().sort((x, y) => (Math.abs(score(x) - score(y)) <= 1e-6 ? x.early - y.early : score(x) - score(y)))[0];
+          const keep = (c) => ({ seq: c.q.slice(), time: c.time, km: c.km, cost: c.cost, co2: c.co2 });
+          const by = (f) => keep(cands.slice().sort((x, y) => (f(x) - f(y)) || x.time - y.time)[0]);
+          t.alts = { count: cands.length, byTime: by((c) => c.time), byKm: by((c) => c.km), byCost: by((c) => c.cost), byCo2: co2km === null ? null : by((c) => c.co2), chosen: keep(pick) };
+          if (score(pick) < score(now) - 1e-6 || (Math.abs(score(pick) - score(now)) <= 1e-6 && pick.early < now.early - 1e-6)) { t.seq = pick.q; sim = pick.sm; }
+          if (t.seq.length > 6) { // repeat the reversal search while it still improves (bounded)
+            for (let g2 = 0; g2 < 5; g2++) {
+              const cur2 = evalSeq(t.seq), pool = reversals(t.seq).map(evalSeq).filter(Boolean);
+              if (!cur2 || !pool.length) break;
+              const sc2 = (c) => W.time * c.time / nt + W.cost * c.cost / nc + (co2km === null ? 0 : W.co2 * c.co2 / ng);
+              const p2 = pool.sort((x, y) => (Math.abs(sc2(x) - sc2(y)) <= 1e-6 ? x.early - y.early : sc2(x) - sc2(y)))[0];
+              if (sc2(p2) < sc2(cur2) - 1e-6 || (Math.abs(sc2(p2) - sc2(cur2)) <= 1e-6 && p2.early < cur2.early - 1e-6)) { t.seq = p2.q; sim = p2.sm; } else break;
+            }
           }
         }
       }
@@ -387,6 +497,15 @@
         last = Math.max(last, t.arr[k]);
       });
     }
+    for (const t of tours) {
+      const hrs = (t.ret - t.depart + t.loadMin) / 60;
+      let rem = t.units;
+      t.metrics = {
+        km: t.km, drive_min: t.drive, service_min: t.serviceMin, load_min: t.loadMin, duration_min: t.ret - (t.depart - t.loadMin), wait_min: t.wait,
+        cost: t.km * perKm + hrs * rateH, co2: co2km === null ? null : t.km * co2km,
+        load_start: t.units / capUnits, remaining: t.seq.map((node) => { rem -= nodes[node].units; return Math.max(0, rem) / capUnits; }),
+      };
+    }
     const sum = (f) => tours.reduce((s, t) => s + f(t), 0);
     const totals = {
       pallets: delivered, stops: sum((t) => t.seq.length), tours: tours.length, vehicles: shifts.length,
@@ -400,7 +519,7 @@
       driver_night_h: shifts.reduce((s, x) => s + nightOverlapH(x.start / 60, Math.max(x.end - x.start, minShift) / 60,
         P.night_start_h ?? 23, P.night_end_h ?? 6), 0),
       unserved_stops: unserved.length, unserved_eup: unserved.reduce((s, i) => s + nodes[i].eup, 0),
-      split_stops: nSplit,
+      split_stops: nSplit, cost_proxy: sum((t) => t.metrics.cost), co2_kg: sum((t) => t.metrics.co2 || 0), co2_known: co2km !== null,
     };
     return { totals, tours, shifts, nodes, warnings, departEarliest, startH };
   }
@@ -504,7 +623,7 @@
     }
     if (cands.length < 2) return null;
     const run = (c, list) => (reg
-      ? routeFleet(P, c.v, list.map((x) => c.byCust.get(x.cust)).filter(Boolean), hub, c.cap, step, c.road, c.start, !!c.road)
+      ? routeFleet(P, c.v, list.map((x) => c.byCust.get(x.cust)).filter(Boolean), hub, c.cap, step, c.road, c.start, !!c.road, reg.mode)
       : routeFleet(P, c.v, list, hub, c.cap, step, c.road));
     const proxy = (c, f) => f.tours.reduce((s, t) => s + t.km * c.v.variable_chf_km, 0)
       + f.shifts.reduce((s, sh) => s + Math.max(sh.end - sh.start, minShift) / 60 * rateOf(c.v), 0);
@@ -645,6 +764,7 @@
       stops = regulatory.stops;
     }
     const strict = !!(regs && road);
+    const rmode = { weights: opts.weights }; // sequence weights for time / cost / CO2 (default: time only); see routeFleet
     if (regs && road && regs.matFor) { road.matFor = (a, b) => regs.matFor(vehicle, a, b); road.flips = regs.flipsFor ? regs.flipsFor(vehicle) : []; }
     if (regs && strict) {
       const keep = [];
@@ -678,7 +798,7 @@
         const reach = g.stops.filter((x) => !noRoute(roadAlt, x));
         g.stops.filter((x) => noRoute(roadAlt, x)).forEach((x) => regulatory.unassigned.push(noRouteRec(x, g.vehicle)));
         if (!reach.length) return null;
-        const fleet = routeFleet(P, g.vehicle, reach, hub, capA, step, roadAlt, startMin, !!roadAlt);
+        const fleet = routeFleet(P, g.vehicle, reach, hub, capA, step, roadAlt, startMin, !!roadAlt, rmode);
         return { vehicle: g.vehicle, fleet, stops: reach, road: roadAlt };
       }).filter(Boolean);
     } else if (regs) regulatory.unassigned = [];
@@ -689,21 +809,21 @@
     const sm = regulatory && regulatory.startMin;
     let fleets = [], mixed = null;
     if (opts.mixed && opts.mixed.vehicles && opts.mixed.vehicles.length > 1 && bundled && !opts.hubLatLon) {
-      mixed = planMixed(P, Object.assign({ hubIdx: opts.hub === "edge" ? 1 : 0, urban: P.urban_speed_factor > 0 ? P.urban_speed_factor : 1 }, opts.mixed), stops, hub, step, avgW, regs ? { regs, regulatory, main: vehicle } : null);
+      mixed = planMixed(P, Object.assign({ hubIdx: opts.hub === "edge" ? 1 : 0, urban: P.urban_speed_factor > 0 ? P.urban_speed_factor : 1 }, opts.mixed), stops, hub, step, avgW, regs ? { regs, regulatory, main: vehicle, mode: rmode } : null);
     }
     if (mixed) {
       fleets = [mixed.fleet];
     } else if (stops.length) {
       if (bundled) {
-        fleets = [routeFleet(P, vehicle, stops, hub, cap, step, road, sm, strict)];
+        fleets = [routeFleet(P, vehicle, stops, hub, cap, step, road, sm, strict, rmode)];
       } else if (even) {
-        const one = routeFleet(P, vehicle, stops.map((s) => Object.assign({}, s, { eup: s.eup / nShip })), hub, cap, step, road, sm, strict);
+        const one = routeFleet(P, vehicle, stops.map((s) => Object.assign({}, s, { eup: s.eup / nShip })), hub, cap, step, road, sm, strict, rmode);
         for (const f of ADDITIVE) one.totals[f] *= nShip;
         one.scaled = nShip;
         fleets = [one];
       } else {
         fleets = assignShippers(stops, nShip, P.address_overlap_share).filter((l) => l.length)
-          .map((l) => routeFleet(P, vehicle, l, hub, cap, step, road, sm, strict));
+          .map((l) => routeFleet(P, vehicle, l, hub, cap, step, road, sm, strict, rmode));
       }
     }
     if (!fleets.length) {
@@ -729,7 +849,13 @@
     }
     if (regs && !road) warnings.push("Regulations: the street network is switched off, so street-level rules (weights, heights, widths, time-dependent streets) cannot be checked on the routes: results are NEEDS_VERIFICATION.");
     if (regulatory) { regulatory.altFleets = altFleets; regulatory.road = !!road; }
-    return { ok: true, totals, fleets, altFleets, regulatory, fleetCount: bundled ? 1 : nShip, hub, warnings, vehicle, road };
+    // consolidation report: the same legal day with one vehicle journey per customer, for the before / after comparison
+    let consolidation = null;
+    if (strict && bundled && !mixed && fleets.length === 1 && stops.length) {
+      const before = routeFleet(P, vehicle, stops, hub, cap, step, road, sm, strict, { single: true, weights: opts.weights });
+      consolidation = { before: before.totals, after: fleets[0].totals, vehicle: vehicle.name, capacity_eup: fleets[0].totals.capacity_eup };
+    }
+    return { ok: true, totals, fleets, altFleets, regulatory, consolidation, fleetCount: bundled ? 1 : nShip, hub, warnings, vehicle, road };
   }
 
   /**
@@ -912,5 +1038,5 @@
     return r;
   }
 
-  window.CSTRouting = { planDay, planLegal, streetMatrix, auditPlan, priceRouted, districtOverrides, districtAreaKm2, havKm, fmtClock };
+  window.CSTRouting = { routeFleet, planDay, planLegal, streetMatrix, auditPlan, priceRouted, districtOverrides, districtAreaKm2, havKm, fmtClock };
 })();

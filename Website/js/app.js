@@ -286,30 +286,35 @@
     if (!regOn()) return null;
     return { ctx: regCtx(), kreis: activeKreis(), dest: destOf, candidates: lmCandidates(), proxy: proxyCost(P) };
   }
-  let flatCustomers = null;
-  /** Customers and categories the router sees. With a fixed drop on the page, every customer gets exactly that many
-   *  pallets per stop: category demand and each customer's own demand factor are replaced. */
+  /** Customers and categories the router sees. The pallets-per-stop lever scales every store's OWN workbook demand by one
+   *  common factor so the average drop equals the lever value; stores keep different amounts (never one flat number). */
   function planInputs(P) {
-    /* The pallets-per-stop lever (once moved) sets every customer's drop; otherwise the workbook demand applies. */
     const u = state.dropLever && P && P.drop_size_eup > 0 ? P.drop_size_eup : 0;
     if (!(u > 0)) return { customers: D.customers, cats: state.cats };
-    if (!flatCustomers) flatCustomers = D.customers.map((c) => [c[0], c[1], c[2], c[3], 1]);
+    let tot = 0, cnt = 0;
+    for (const cu of D.customers) {
+      const c = state.cats[cu[2]];
+      if (!c || !(c.eup_per_day > 0)) continue;
+      if (state.enabled && state.enabled[cu[2]] === false) continue;
+      tot += c.eup_per_day * (typeof cu[4] === "number" && cu[4] >= 0 ? cu[4] : 1); cnt++;
+    }
+    const k = tot > 0 ? u * cnt / tot : 1; // average drop per customer = u
     const cats = {};
-    for (const k of Object.keys(state.cats)) cats[k] = Object.assign({}, state.cats[k], { eup_per_day: u });
-    return { customers: flatCustomers, cats };
+    for (const key of Object.keys(state.cats)) cats[key] = Object.assign({}, state.cats[key], { eup_per_day: state.cats[key].eup_per_day * k });
+    return { customers: D.customers, cats };
   }
   /** The mixed fleet is only on for pages other than the Test page. */
   const mixActive = () => curPage > 0 && state.mix.on && state.mode === "routed";
   function getPlan(P, lmVehicle, hubLocation, noMix) {
     const useMix = mixActive() && !noMix;
     const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats, state.dropLever ? P.drop_size_eup : 0,
-      useMix ? [state.mix.vehicles, state.mix.streetRule] : 0, regOn() ? [regCtx()] : 0]);
+      useMix ? [state.mix.vehicles, state.mix.streetRule] : 0, regOn() ? [regCtx()] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
     if (planCache.has(key)) return planCache.get(key);
     const vehicle = D.vehicles[lmVehicle];
     const inp = planInputs(P);
     const mixed = useMix ? { vehicles: state.mix.vehicles.map((n) => D.vehicles[n]).filter(Boolean), streetRule: state.mix.streetRule, roadFor: (v) => roadMatrix(P, v) } : null;
     const plan = window.CSTRouting.planLegal(P, vehicle, inp.customers, inp.cats,
-      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled, mixed, regs: regsOpts(P), memory: blockedMemory, roadsFor: (v, blocked) => roadMatrix(P, v, blocked) });
+      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled, mixed, regs: regsOpts(P), weights: window.CSTConsol ? window.CSTConsol.weights() : undefined, memory: blockedMemory, roadsFor: (v, blocked) => roadMatrix(P, v, blocked) });
     planCache.set(key, plan);
     if (planCache.size > 40) planCache.delete(planCache.keys().next().value);
     return plan;
@@ -441,6 +446,7 @@
     if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r, effState);
     renderMixCard(out.plan, r);
+    if (window.CSTConsol) window.CSTConsol.render({ plan: out.plan, onChange: schedule });
     tick();
     if (!r.ok) {
       errBox.hidden = false;
