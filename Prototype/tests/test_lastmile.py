@@ -67,6 +67,32 @@ class NightAndMixTest(unittest.TestCase):
         self.assertAlmostEqual(c, 0.75)
 
 
+class ShipperAssignmentTest(unittest.TestCase):
+    def stops(self, n=300):
+        return build_stops([cust(i) for i in range(n)], CATS, 1)
+
+    def test_overlap_matches_sheet_ratio_and_keeps_volume(self):
+        from src.lastmile import assign_shippers
+        st = self.stops()
+        for n, ovl in ((2, 0.3), (3, 0.3), (5, 0.3), (5, 0.0)):
+            lists = assign_shippers(st, n, ovl)
+            deliveries = sum(len(l) for l in lists)
+            self.assertAlmostEqual(len(st) / deliveries, 1 - ovl * (n - 1) / n, delta=0.01)
+            self.assertAlmostEqual(sum(x.eup for l in lists for x in l), sum(x.eup for x in st))
+
+    def test_full_overlap_is_the_even_split(self):
+        from src.lastmile import assign_shippers
+        st = self.stops(10)
+        lists = assign_shippers(st, 3, 1.0)
+        self.assertTrue(all(len(l) == 10 for l in lists))
+        self.assertAlmostEqual(lists[0][0].eup, st[0].eup / 3)
+
+    def test_one_shipper_gets_everything(self):
+        from src.lastmile import assign_shippers
+        st = self.stops(10)
+        self.assertEqual(assign_shippers(st, 1, 0.3), [st])
+
+
 class CacheKeyTest(unittest.TestCase):
     def test_key_changes_with_inputs(self):
         import numpy as np
@@ -272,6 +298,14 @@ class RoutedIntegrationTest(unittest.TestCase):
         self.assertAlmostEqual(p_off.totals.pallets, p_on.totals.pallets, places=6)  # same goods
         self.assertGreater(p_off.totals.tours, p_on.totals.tours)
         self.assertGreater(off.cst_cost_excl_main_haul, on.cst_cost_excl_main_haul)
+
+    def test_even_split_is_upper_bound_of_overlap(self):
+        ov, p_ov = self.cost(shippers_bundled=3, lm_bundling=0, bundling_even_split=0)
+        ev, p_ev = self.cost(shippers_bundled=3, lm_bundling=0, bundling_even_split=1)
+        self.assertEqual(p_ov.fleets, 3)
+        self.assertAlmostEqual(p_ov.totals.pallets, p_ev.totals.pallets, places=6)
+        self.assertLess(p_ov.totals.stops, p_ev.totals.stops)  # fewer shared addresses -> fewer deliveries
+        self.assertLess(ov.cst_cost_excl_main_haul, ev.cst_cost_excl_main_haul)
 
     def test_demand_factor_scales_volume(self):
         _, base = self.cost()

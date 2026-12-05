@@ -88,11 +88,13 @@ class Routed:
     def district_overrides(self, totals, ov):
         """Feed the district into the sheet inputs so both chains see the same volume, drops and area."""
         P = {**self.params, **ov}
-        N, ovl = P["shippers_bundled"], P["address_overlap_share"]
+        N = P["shippers_bundled"]
+        ovl = 1.0 if P["bundling_even_split"] == 1 else P["address_overlap_share"]
         customer_drop = totals.volume_eup / totals.customer_stops if totals.customer_stops else P["drop_size_eup"]
         d = {"daily_volume_per_shipper": totals.volume_eup / N,
              # per-shipper drop, so that the formula's bundled CST drop equals the routed customer drop
              "drop_size_eup": customer_drop * (1 - ovl * (N - 1) / N)}
+        d["address_overlap_share"] = ovl
         if self.area > 0:
             d["service_area_km2"] = self.area
         return d
@@ -212,19 +214,40 @@ def print_routed_sensitivity(rt: Routed, base_scale, base_hub, limit) -> None:
               f"CST excl M {r.cst_cost_excl_main_haul:>7.2f}  M_max {r.m_max:>6.2f}"
               + (f"  ({t.unserved_stops} unserved)" if t.unserved_stops else ""))
 
-    print("\n== Bundling: every customer's demand split evenly over N shippers ==")
-    print("  off = each shipper runs its own tours from the hub; on = the CST hub bundles them into one routing")
-    print(f"{'N':>3} {'road':>8} {'CST off':>9} {'tours':>6} {'veh':>5} {'CST on':>8} {'tours':>6} {'veh':>5} "
+
+
+def shipper_note(P) -> str:
+    n = int(P["shippers_bundled"])
+    mode = "even split (upper bound)" if P["bundling_even_split"] == 1 else f"address overlap {P['address_overlap_share']:.0%}"
+    cst = "bundled at the CST hub (one routing)" if P["lm_bundling"] == 1 or n == 1 else f"NOT bundled ({n} separate fleets)"
+    return f"Shippers N = {n} ({mode}): road = each shipper its own trucks; CST = {cst}"
+
+
+def print_bundling(rt: Routed, base_scale, base_hub, headline) -> None:
+    """Bundling table in both modes; same solver settings as the headline, so its row matches exactly."""
+    P = {**rt.params, **rt.base}
+    hn, hmode, hbund = int(P["shippers_bundled"]), int(P["bundling_even_split"]), int(P["lm_bundling"])
+    print("\n== Bundling: N shippers, CST hub bundles them (on) or each shipper runs its own fleet (off) ==")
+    print("  overlap: each shipper serves its own customers; address_overlap_share of its addresses are also served"
+          " by the others (sheet logic)")
+    print("  even:    every shipper serves every customer (upper bound for the bundling gain)")
+    print(f"{'mode':<8} {'N':>2} {'road':>8} {'CST off':>8} {'tours':>6} {'veh':>5} {'CST on':>8} {'tours':>6} {'veh':>5} "
           f"{'M_max off':>10} {'M_max on':>9}")
-    for n in (1, 2, 3, 5):
-        common = dict(drop_scale=base_scale, hub=base_hub, sensitivity=True, shippers_bundled=n, address_overlap_share=1)
-        off, po, _ = rt.run(lm_bundling=0, **common)
-        on, pn, _ = rt.run(lm_bundling=1, **common)
-        print(f"{n:>3} {on.road_cost:>8.2f} {off.cst_cost_excl_main_haul:>9.2f} {po.totals.tours:>6} {po.totals.vehicles:>5} "
-              f"{on.cst_cost_excl_main_haul:>8.2f} {pn.totals.tours:>6} {pn.totals.vehicles:>5} "
-              f"{off.m_max:>10.2f} {on.m_max:>9.2f}")
-    print("  road: each shipper delivers its own share (status quo); every shipper serves every customer here."
-          " CST excl. main haul.")
+    for mode, name in ((0, "overlap"), (1, "even")):
+        for n in (1, 2, 3, 5):
+            common = dict(drop_scale=base_scale, hub=base_hub, shippers_bundled=n, bundling_even_split=mode)
+            off, po, _ = rt.run(lm_bundling=0, **common)
+            on, pn, _ = rt.run(lm_bundling=1, **common)
+            mark = ""
+            if (n, mode) == (hn, hmode):
+                mark = "  <- headline " + ("(on)" if hbund == 1 or n == 1 else "(off)")
+                ref = on if (hbund == 1 or n == 1) else off
+                if abs(ref.cst_cost - headline.cst_cost) > 0.005 or abs(ref.road_cost - headline.road_cost) > 0.005:
+                    mark += " MISMATCH"
+            print(f"{name:<8} {n:>2} {on.road_cost:>8.2f} {off.cst_cost_excl_main_haul:>8.2f} {po.totals.tours:>6} "
+                  f"{po.totals.vehicles:>5} {on.cst_cost_excl_main_haul:>8.2f} {pn.totals.tours:>6} {pn.totals.vehicles:>5} "
+                  f"{off.m_max:>10.2f} {on.m_max:>9.2f}{mark}")
+    print("  road: status quo, every shipper delivers its own share. CST columns exclude the main haul M.")
 
 
 def parse_args(argv):
@@ -238,6 +261,8 @@ def parse_args(argv):
     ap.add_argument("--time-limit", type=float, help="solver safety cap in seconds for the main routed run")
     ap.add_argument("--shippers", type=int, help="number of shippers N (default: shippers_bundled)")
     ap.add_argument("--no-bundling", action="store_true", help="each shipper routes its own tours (no CST bundling)")
+    ap.add_argument("--bundling-mode", choices=["overlap", "even"],
+                    help="who serves whom without bundling: overlap (default, address_overlap_share) or even split")
     ap.add_argument("--quick", action="store_true", help="skip the routed sensitivity runs")
     ap.add_argument("--offhours", choices=["night-premium", "citytrans"],
                     help="routed off-hours method (default: switch_night_premium in assumptions.csv)")
@@ -287,6 +312,8 @@ def main(argv=None) -> None:
                 base["shippers_bundled"] = args.shippers
             if args.no_bundling:
                 base["lm_bundling"] = 0
+            if args.bundling_mode:
+                base["bundling_even_split"] = 1 if args.bundling_mode == "even" else 0
             rt = Routed(params, vehicles, scenario, args.district, args.time_limit or params["solver_time_limit_s"], base)
             t0 = time.time()
             result, plan, dist = rt.run(drop_scale=scale, hub=hub)
@@ -294,6 +321,7 @@ def main(argv=None) -> None:
                   f"demand {plan.totals.volume_eup:g} EUP/day (sum of customer_categories.csv); "
                   f"hub {hub[0]:.4f},{hub[1]:.4f}; run took {time.time() - t0:.1f} s")
             print(solve_note(plan) + (f"; bundling OFF: {plan.fleets} separate shipper fleets" if plan.fleets > 1 else ""))
+            print(shipper_note({**params, **base}))
             print_costs(result, scenario)
             print("Off-hours line: " + (
                 f"driver night premium {params['night_premium_share']:.0%} (ArG) on driver hours "
@@ -307,6 +335,7 @@ def main(argv=None) -> None:
             if not args.quick:
                 t1 = time.time()
                 print_routed_sensitivity(rt, scale, hub, params["sensitivity_time_limit_s"])
+                print_bundling(rt, scale, hub, result)
                 print(f"\nSensitivity routings: {rt.runs - 1}, of which {rt.cached - plan.cached} from cache "
                       f"(Prototype/outputs/routes/); took {time.time() - t1:.1f} s")
     except (InputError, FileNotFoundError) as e:

@@ -41,7 +41,8 @@ ROUTED_PARAMS = (["urban_speed_factor", "max_routes", "solver_time_limit_s", "so
                   "stop_service_fixed_min", "stop_service_min_per_eup", "drop_scale",
                   "capacity_rounding_step_eup", "loading_fixed_min", "loading_per_eup_min", "max_shift_h",
                   "lm_start_h", "hgv_night_ban_end_h", "offhours_deadline_h"]
-                 + ["solver_solution_limit", "shippers_bundled", "lm_bundling", "demand_factor"]
+                 + ["solver_solution_limit", "shippers_bundled", "lm_bundling", "demand_factor",
+                    "address_overlap_share", "bundling_even_split"]
                  + [f"speed_kmh_{t}" for t in ROAD_TYPES])
 
 
@@ -341,11 +342,13 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
         problems.append("demand_factor must be in (0, 20]")
     if problems:
         raise InputError("; ".join(problems))
+    if not 0 <= P["address_overlap_share"] <= 1:
+        raise InputError("address_overlap_share must be between 0 and 1")
     n_ship = int(n_ship)
     # Bundling on (default): the hub consolidates all shippers into one routing.
-    # Off: every shipper delivers its 1/N share of each customer's demand with its
-    # own fleet. Shippers are symmetric, so one shipper is routed and scaled by N.
-    split = 1 if P["lm_bundling"] == 1 or n_ship == 1 else n_ship
+    # Off: every shipper delivers with its own fleet (see assign_shippers for who serves whom).
+    bundled = P["lm_bundling"] == 1 or n_ship == 1
+    even = P["bundling_even_split"] == 1
 
     warnings: List[str] = []
     step = P["capacity_rounding_step_eup"]
@@ -355,106 +358,154 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
     cap = capacity_units(vehicle, step, avg_w)
     if cap < 1:
         raise InputError(f"{vehicle.name} cannot carry one {step:g}-EUP unit at {avg_w:.0f} kg/EUP")
-    stops = build_stops(customers, categories, P["drop_scale"], P["demand_factor"] / split)
+    stops = build_stops(customers, categories, P["drop_scale"], P["demand_factor"])
     volume = P["demand_factor"] * sum(categories[c.category].eup_per_day for c in customers if c.category in categories)
     if not stops:
         raise InputError("no customer has demand > 0 (check customer_categories.csv)")
-    nodes, units, n_split = split_stops(stops, step, cap)
     ends: Dict[float, int] = {}
     for s_ in stops:
         ends[s_.window_end_h] = ends.get(s_.window_end_h, 0) + 1
     window_mix = tuple(sorted((e, c / len(stops)) for e, c in ends.items()))
-
     hub = (P["hub_lat"], P["hub_lon"])
     nearest = min(haversine_m(hub[0], hub[1], c.lat, c.lon) for c in customers)
     if nearest < P["hub_min_distance_to_customer_m"]:
         warnings.append(f"hub is only {nearest:.0f} m from a customer; is this a real hub site?")
 
-    # matrices: customers once (cached), hub row/column per hub position
-    uniq: Dict[str, int] = {}
-    ucust: List[Customer] = []
-    for s in nodes:
-        if s.customer.osm_id not in uniq:
-            uniq[s.customer.osm_id] = len(ucust)
-            ucust.append(s.customer)
+    # matrices for the whole district once (cached), hub row/column per hub position
+    cidx = {c.osm_id: i for i, c in enumerate(customers)}
     try:
-        net = _network(P, [hub] + [(c.lat, c.lon) for c in ucust], roads_file)
-        ct, cd = _customer_matrix(net, ucust)
-        t_out, d_out, t_back, d_back, hub_snap = net.to_and_from(hub, [(c.lat, c.lon) for c in ucust])
+        net = _network(P, [hub] + [(c.lat, c.lon) for c in customers], roads_file)
+        ct, cd = _customer_matrix(net, customers)
+        t_out, d_out, t_back, d_back, hub_snap = net.to_and_from(hub, [(c.lat, c.lon) for c in customers])
     except ValueError as e:
         raise InputError(f"road network: {e}")
     if hub_snap > 500:
         warnings.append(f"hub is {hub_snap:.0f} m from the nearest road; check hub_lat/hub_lon")
-    idx = np.array([uniq[s.customer.osm_id] for s in nodes])
-    n = len(nodes) + 1
-    T = np.zeros((n, n))
-    D = np.zeros((n, n))
-    T[1:, 1:] = ct[np.ix_(idx, idx)]
-    D[1:, 1:] = cd[np.ix_(idx, idx)]
-    T[0, 1:], D[0, 1:], T[1:, 0], D[1:, 0] = t_out[idx], d_out[idx], t_back[idx], d_back[idx]
 
-    # time windows (minutes after midnight); HGVs > 3.5 t wait for the end of the night ban
-    start_h = max(P["lm_start_h"], P["hgv_night_ban_end_h"]) if vehicle.hgv else P["lm_start_h"]
-    full_load_min = P["loading_fixed_min"] + cap * step * P["loading_per_eup_min"]
-    depart_earliest = start_h * 60 + full_load_min
-    max_shift_min = P["max_shift_h"] * 60
-    windows = [(start_h * 60, 24 * 60)] + [(s.window_start_h * 60, s.window_end_h * 60) for s in nodes]
-    service = [0.0] + [P["stop_service_fixed_min"] + s.eup * P["stop_service_min_per_eup"] for s in nodes]
-    late = [s for s in nodes if s.window_end_h * 60 < depart_earliest]
-    if late:
-        warnings.append(f"{len(late)} deliveries close before the first {vehicle.name} can leave "
-                        f"({depart_earliest / 60:.2f} h): they cannot be served")
+    def route(stops: List[Stop]) -> RoutedPlan:
+        """Route one fleet over `stops` from the hub."""
+        nodes, units, n_split = split_stops(stops, step, cap)
+        idx = np.array([cidx[s.customer.osm_id] for s in nodes])
+        n = len(nodes) + 1
+        T = np.zeros((n, n))
+        D = np.zeros((n, n))
+        T[1:, 1:] = ct[np.ix_(idx, idx)]
+        D[1:, 1:] = cd[np.ix_(idx, idx)]
+        T[0, 1:], D[0, 1:], T[1:, 0], D[1:, 0] = t_out[idx], d_out[idx], t_back[idx], d_back[idx]
 
-    n_veh = int(min(P["max_routes"], len(nodes)))
-    limit = P["solver_time_limit_s"] if time_limit_s is None else time_limit_s
-    sol_limit = int(P["solver_solution_limit"] if solution_limit is None else solution_limit)
-    sol, solve_s, cached = solve_cached(T, D, [0] + units, service, windows, cap, n_veh, depart_earliest,
-                                        max_shift_min - full_load_min, P["solver_tour_penalty_min"],
-                                        limit, sol_limit, cache_dir)
-    if sol.stopped_by == "time limit" and sol_limit > 0:
-        warnings.append(f"solver hit the {limit:g} s safety limit before {sol_limit} solutions: "
-                        "result depends on machine speed (raise solver_time_limit_s)")
-    if sol.unserved and len(sol.tours) >= n_veh:
-        warnings.append(f"all {n_veh} tour slots used and stops left over: raise max_routes")
+        # time windows (minutes after midnight); HGVs > 3.5 t wait for the end of the night ban
+        start_h = max(P["lm_start_h"], P["hgv_night_ban_end_h"]) if vehicle.hgv else P["lm_start_h"]
+        full_load_min = P["loading_fixed_min"] + cap * step * P["loading_per_eup_min"]
+        depart_earliest = start_h * 60 + full_load_min
+        max_shift_min = P["max_shift_h"] * 60
+        windows = [(start_h * 60, 24 * 60)] + [(s.window_start_h * 60, s.window_end_h * 60) for s in nodes]
+        service = [0.0] + [P["stop_service_fixed_min"] + s.eup * P["stop_service_min_per_eup"] for s in nodes]
+        late = [s for s in nodes if s.window_end_h * 60 < depart_earliest]
+        if late:
+            warnings.append(f"{len(late)} deliveries close before the first {vehicle.name} can leave "
+                            f"({depart_earliest / 60:.2f} h): they cannot be served")
 
-    # loading time per tour, then vehicles and drivers
-    load_min = [P["loading_fixed_min"] + t.units * step * P["loading_per_eup_min"] for t in sol.tours]
-    shifts = schedule_shifts(sol.tours, load_min, max_shift_min, T, service, windows, depart_earliest)
-    min_shift = P.get("min_driver_shift_h", 0.0) * 60
-    deadline = P["offhours_deadline_h"] * 60
-    pre = sum(max(0.0, min(t.return_min, deadline) - (t.depart_min - lm)) for t, lm in zip(sol.tours, load_min))
-    pallet_min = 0.0
-    delivered = 0.0
-    last = 0.0
-    for t, lm in zip(sol.tours, load_min):
-        for node, arr in zip(t.stops, t.arrivals_min):
-            e = nodes[node - 1].eup
-            pallet_min += e * (arr - (t.depart_min - lm))
-            delivered += e
-            last = max(last, arr)
-    unserved = [nodes[i - 1] for i in sol.unserved]
-    if unserved:
-        warnings.append(f"{len(unserved)} deliveries ({sum(s.eup for s in unserved):g} EUP) not served: "
-                        "time window, tour length or vehicle count too tight")
-    totals = RoutedTotals(
-        volume_eup=volume, pallets=delivered, stops=sum(len(t.stops) for t in sol.tours),
-        tours=len(sol.tours), vehicles=len(shifts),
-        km=sum(t.km for t in sol.tours), drive_h=sum(t.drive_min for t in sol.tours) / 60,
-        service_h=sum(t.service_min for t in sol.tours) / 60, wait_h=sum(t.wait_min for t in sol.tours) / 60,
-        load_h=sum(load_min) / 60,
-        vehicle_h=(sum(t.duration_min for t in sol.tours) + sum(load_min)) / 60,
-        driver_h=sum(max(s.end_min - s.start_min, min_shift) for s in shifts) / 60, pre_deadline_vehicle_h=pre / 60,
-        mean_lead_h=pallet_min / delivered / 60 if delivered else 0.0, last_delivery_h=last / 60,
-        capacity_eup=cap * step, avg_weight_kg=avg_w, chilled_share=chilled,
-        driver_night_h=sum(night_overlap_h(s.start_min / 60, max(s.end_min - s.start_min, min_shift) / 60,
-                                           P.get("night_start_h", 23), P.get("night_end_h", 6)) for s in shifts),
-        unserved_stops=len(unserved), unserved_eup=sum(s.eup for s in unserved),
-        split_stops=n_split, window_mix=window_mix, customer_stops=len(stops),
-    )
-    if split > 1:
-        totals = scale_totals(totals, split)
-    return RoutedPlan(totals, sol.tours, nodes, unserved, hub_snap, warnings, solve_s, cached, sol.stopped_by,
-                      sol.solutions, split)
+        n_veh = int(min(P["max_routes"], len(nodes)))
+        limit = P["solver_time_limit_s"] if time_limit_s is None else time_limit_s
+        sol_limit = int(P["solver_solution_limit"] if solution_limit is None else solution_limit)
+        sol, solve_s, cached = solve_cached(T, D, [0] + units, service, windows, cap, n_veh, depart_earliest,
+                                            max_shift_min - full_load_min, P["solver_tour_penalty_min"],
+                                            limit, sol_limit, cache_dir)
+        if sol.stopped_by == "time limit" and sol_limit > 0:
+            warnings.append(f"solver hit the {limit:g} s safety limit before {sol_limit} solutions: "
+                            "result depends on machine speed (raise solver_time_limit_s)")
+        if sol.unserved and len(sol.tours) >= n_veh:
+            warnings.append(f"all {n_veh} tour slots used and stops left over: raise max_routes")
+
+        # loading time per tour, then vehicles and drivers
+        load_min = [P["loading_fixed_min"] + t.units * step * P["loading_per_eup_min"] for t in sol.tours]
+        shifts = schedule_shifts(sol.tours, load_min, max_shift_min, T, service, windows, depart_earliest)
+        min_shift = P.get("min_driver_shift_h", 0.0) * 60
+        deadline = P["offhours_deadline_h"] * 60
+        pre = sum(max(0.0, min(t.return_min, deadline) - (t.depart_min - lm)) for t, lm in zip(sol.tours, load_min))
+        pallet_min = 0.0
+        delivered = 0.0
+        last = 0.0
+        for t, lm in zip(sol.tours, load_min):
+            for node, arr in zip(t.stops, t.arrivals_min):
+                e = nodes[node - 1].eup
+                pallet_min += e * (arr - (t.depart_min - lm))
+                delivered += e
+                last = max(last, arr)
+        unserved = [nodes[i - 1] for i in sol.unserved]
+        if unserved:
+            warnings.append(f"{len(unserved)} deliveries ({sum(s.eup for s in unserved):g} EUP) not served: "
+                            "time window, tour length or vehicle count too tight")
+        totals = RoutedTotals(
+            volume_eup=volume, pallets=delivered, stops=sum(len(t.stops) for t in sol.tours),
+            tours=len(sol.tours), vehicles=len(shifts),
+            km=sum(t.km for t in sol.tours), drive_h=sum(t.drive_min for t in sol.tours) / 60,
+            service_h=sum(t.service_min for t in sol.tours) / 60, wait_h=sum(t.wait_min for t in sol.tours) / 60,
+            load_h=sum(load_min) / 60,
+            vehicle_h=(sum(t.duration_min for t in sol.tours) + sum(load_min)) / 60,
+            driver_h=sum(max(s.end_min - s.start_min, min_shift) for s in shifts) / 60, pre_deadline_vehicle_h=pre / 60,
+            mean_lead_h=pallet_min / delivered / 60 if delivered else 0.0, last_delivery_h=last / 60,
+            capacity_eup=cap * step, avg_weight_kg=avg_w, chilled_share=chilled,
+            driver_night_h=sum(night_overlap_h(s.start_min / 60, max(s.end_min - s.start_min, min_shift) / 60,
+                                               P.get("night_start_h", 23), P.get("night_end_h", 6)) for s in shifts),
+            unserved_stops=len(unserved), unserved_eup=sum(s.eup for s in unserved),
+            split_stops=n_split, window_mix=window_mix, customer_stops=len(stops),
+        )
+        return RoutedPlan(totals, sol.tours, nodes, unserved, hub_snap, warnings, solve_s, cached, sol.stopped_by,
+                          sol.solutions)
+
+    customer_stops = len(stops)
+    if bundled:
+        plan = route(stops)
+    elif even:  # every shipper serves every customer: identical fleets, route one and scale
+        plan = route([dataclasses.replace(x, eup=x.eup / n_ship) for x in stops])
+        plan = dataclasses.replace(plan, totals=scale_totals(plan.totals, n_ship), fleets=n_ship)
+    else:
+        plans = [route(lst) for lst in assign_shippers(stops, n_ship, P["address_overlap_share"]) if lst]
+        plan = combine_plans(plans)
+    plan.totals.customer_stops = customer_stops
+    plan.warnings = list(dict.fromkeys(plan.warnings))  # same warning from several fleets once
+    return plan
+
+
+def assign_shippers(stops: Sequence[Stop], n: int, overlap: float) -> List[List[Stop]]:
+    """Which shipper delivers what, when bundling is off (sheet's address-overlap logic).
+
+    A share `overlap` of each shipper's addresses is also served by the other
+    shippers: those shared customers get 1/N of their demand from every shipper,
+    all others are served by exactly one shipper (round-robin). With s = the share
+    of shared customers, s = overlap / (N (1 - overlap) + overlap), which gives
+    distinct stops / shipper deliveries = 1 - overlap (N - 1) / N, as in the sheet.
+    overlap = 1 is the even split (every shipper serves every customer).
+    """
+    if n <= 1:
+        return [list(stops)]
+    s = 1.0 if overlap >= 1 else overlap / (n * (1 - overlap) + overlap)
+    lists: List[List[Stop]] = [[] for _ in range(n)]
+    acc, rr = 0.0, 0
+    for st in stops:
+        before, acc = acc, acc + s
+        if math.floor(acc + 1e-9) > math.floor(before + 1e-9):  # evenly spread shared customers
+            for k in range(n):
+                lists[k].append(dataclasses.replace(st, eup=st.eup / n))
+        else:
+            lists[rr % n].append(st)
+            rr += 1
+    return lists
+
+
+def combine_plans(plans: Sequence[RoutedPlan]) -> RoutedPlan:
+    """Separate fleets (one per shipper): add day totals, weight averages by pallets."""
+    first = plans[0]
+    tot = dataclasses.replace(first.totals, **{f: sum(getattr(p.totals, f) for p in plans) for f in ADDITIVE})
+    if tot.pallets:
+        tot.mean_lead_h = sum(p.totals.mean_lead_h * p.totals.pallets for p in plans) / tot.pallets
+    tot.last_delivery_h = max(p.totals.last_delivery_h for p in plans)
+    return RoutedPlan(tot, first.tours, first.nodes, [u for p in plans for u in p.unserved], first.hub_snap_m,
+                      [w for p in plans for w in p.warnings], sum(p.solve_s for p in plans),
+                      all(p.cached for p in plans),
+                      "solution limit" if all(p.stopped_by == "solution limit" for p in plans) else "time limit",
+                      sum(p.solutions for p in plans), len(plans))
 
 
 ADDITIVE = ("pallets", "stops", "tours", "vehicles", "km", "drive_h", "service_h", "wait_h", "load_h", "vehicle_h",

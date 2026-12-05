@@ -85,3 +85,4 @@ sensitivity_solution_limit,120,solutions,"Our assumption (solver setting)",route
 lm_bundling,1,0/1,"Model switch (routed mode)","1 = CST hub bundles all shippers into one routing; 0 = each of shippers_bundled shippers delivers its 1/N share of every customer with its own fleet"
 demand_factor,1,factor,"Our assumption (lever)","routed: scales every customer's daily demand (volume sensitivity); 1 = customer_categories.csv"
 wage_factor,1,factor,"Our assumption (lever)","routed: scales driver and hub-staff wages (driver share of the CST hourly rates = staff_cost_chf_h); CST handling rates per EUP are left unchanged"
+bundling_even_split,0,0/1,"Model switch (routed mode)","bundling off: 0 = address overlap (address_overlap_share of each shipper's addresses also served by the others; the rest by one shipper only), 1 = even split upper bound (every shipper serves every customer)"
