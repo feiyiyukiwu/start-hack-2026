@@ -100,7 +100,7 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # OSM names contain umlauts
     loaded = load_params()
     if not loaded:
-        print("No parameters found. Add CST values to data/cst/parameters.csv and assumptions to data/assumptions.csv.")
+        print("No parameters found. Add CST values to data/cst_parameters.csv and assumptions to Prototype/data/assumptions.csv.")
         return
     n_cst = sum(1 for p in loaded.values() if p.origin == "CST")
     print(f"Parameters: {n_cst} CST, {len(loaded) - n_cst} ASSUMPTION  (python main.py --params lists them)")
@@ -116,7 +116,7 @@ def main() -> None:
     print_costs(result, scenario)
     print_sensitivity(params, vehicles, scenario)
     routing_demo(params, result)
-    print("\nAll inputs are tagged CST or ASSUMPTION in data/cst/parameters.csv and data/assumptions.csv.")
+    print("\nAll inputs are tagged CST or ASSUMPTION in data/cst_parameters.csv and Prototype/data/assumptions.csv.")
 
 
 #this ist just a git commit test

@@ -1,8 +1,8 @@
 """Vehicle table. CST rates and our own assumptions live in separate files and
 are merged here, so the origin of every column stays visible.
 
-    data/cst/vehicles.csv          payload, CHF/km, CHF/h  (CST data pack, 6 trucks and vans)
-    data/vehicle_assumptions.csv   floor capacity, city speed, flags, and the whole e-cargo bike row
+    <repo>/data/cst_vehicles.csv           payload, CHF/km, CHF/h  (CST data pack, 6 trucks and vans)
+    Prototype/data/vehicle_assumptions.csv floor capacity, city speed, flags, and the whole e-cargo bike row
 """
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
 
-from .params import DATA_DIR
+from .params import CST_DIR, PROTOTYPE_DIR
 
-CST_VEHICLES_FILE = DATA_DIR / "cst" / "vehicles.csv"
-ASSUMED_VEHICLES_FILE = DATA_DIR / "vehicle_assumptions.csv"
+CST_VEHICLES_FILE = CST_DIR / "cst_vehicles.csv"
+ASSUMED_VEHICLES_FILE = PROTOTYPE_DIR / "data" / "vehicle_assumptions.csv"
 E_CARGO_BIKE = "E-cargo bike"
 
 

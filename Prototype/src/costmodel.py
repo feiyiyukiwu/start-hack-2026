@@ -6,7 +6,7 @@ this code against the numbers shown in the sheet's Dashboard and Sensitivity tab
 
 All figures are CHF per Euro-pallet (EUP) delivered, excl. VAT, full cost.
 Both chains start at the consolidation hub. Every input comes from
-data/cst/parameters.csv (CST) or data/assumptions.csv (ASSUMPTION); nothing
+data/cst_parameters.csv (CST, repo root) or Prototype/data/assumptions.csv (ASSUMPTION); nothing
 is hard-coded here. Odd values raise InputError with a readable message, so a
 front end can show it instead of crashing.
 """
