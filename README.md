@@ -17,22 +17,6 @@ Levers for the live demo: `--vehicle "E-truck 7.5 t, electric"`, `--drop-scale 3
 
 Solved routes are cached in `Prototype/outputs/routes/` (git-ignored), keyed by a hash of every routing input. The search stops after a fixed number of solutions (`solver_solution_limit`), not after a time, so the same inputs always give the same routes. A cached run takes about 3 s, and the output says whether the routes were cached or solved and how long solving took.
 
-## Live demo (Streamlit)
-
-```bash
-cd Prototype
-../.venv/bin/python tools/precompute_demo.py   # pre-solve every route the levers can reach (first run up to ~1 h, then seconds)
-cd ..
-.venv/bin/streamlit run Prototype/app.py        # opens http://localhost:8501
-```
-
-**Local only.** The app reads CST data, which may not be published: never deploy it to Streamlit Cloud or any other public host, and don't share the port outside the room.
-
-- **Route levers** (vehicle, hub site, drop scale, shippers N, bundling on/off and mode, demand factor) change the tours. The app offers them only at the values that `tools/precompute_demo.py` solves (`src/demo_grid.py`), and reads those routes from the route cache. If a combination is missing, the app solves it once and shows "solving…" with the time.
-- **Price levers** (main-haul M, wage factor, off-hours method) only re-run the cost model on routes already in memory, so the results update instantly.
-- Charts: M_max vs N (bundling on vs off) and M_max vs drop scale, both at the current levers. Points that were not pre-computed show as gaps, with a button to solve them. `precompute_demo.py --full` also solves drop scale × N.
-- The app holds no cost logic: it calls `Routed.plan` (routing) and `Routed.price` (`costmodel.evaluate`) from `main.py`. The formula mode uses `evaluate` on the sheet inputs.
-
 ## Routed last mile
 
 The sheet's formula spreads stops evenly over an area (`k·√(area/stops)`), fills every tour and ignores delivery windows. The routed mode replaces it with tours over real customers on real roads:
