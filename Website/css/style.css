@@ -330,6 +330,12 @@ table.inputs tr.mod td.num { color: var(--mint); font-weight: 600; }
   .map-card { position: static; width: auto; border-radius: 0; }
   .map-wrap { height: auto; }
   #map { position: relative; height: 420px; }
-  .map-time { position: static; border-radius: 0; }
+  .map-time { position: static; border-radius: 0; flex-wrap: wrap; }
+  .clock-stats { white-space: normal; flex-basis: 100%; }
+  .groups { grid-template-columns: minmax(0, 1fr); }
+  .table-tools { flex-wrap: wrap; }
+  .var-row { gap: 8px; }
+  .var-row input[type=range] { min-width: 0; }
+  .var-row input[type=number] { width: 84px; }
   .scenario-row { grid-template-columns: 1fr; }
 }
