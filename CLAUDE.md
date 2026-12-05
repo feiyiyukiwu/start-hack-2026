@@ -40,5 +40,4 @@ Parameter CSVs use the columns `name,value,unit,source,note`. A name may live in
 
 ## Status / open decisions
 - Scenario (city, hub location, product groups, customers): **not yet chosen**.
-- CST data pack and case handbook: **not yet in the repo**. When added, put them under `Prototype/data/cst/` and treat them as read-only.
 - Stack: the prototype is in Python; the later version will be JavaScript. Libraries (e.g. OR-Tools or SimPy) are not chosen yet.- Team, roles, deadline: to fill in.
