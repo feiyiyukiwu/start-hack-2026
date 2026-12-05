@@ -13,7 +13,11 @@ No money here: the cost per pallet is computed in costmodel from RoutedTotals.
 """
 from __future__ import annotations
 
+import dataclasses
+import hashlib
+import json
 import math
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
@@ -24,9 +28,12 @@ from .costmodel import InputError, night_overlap_h
 from .customers import Category, Customer, Stop, build_stops, demand_mix
 from .roadnet import RoadNet, haversine_m
 from .routing import TimedSolution, TimedTour, solve_vrp_tw
+from ortools import __version__ as ORTOOLS_VERSION
 from .scenario import ROADS_FILE
 from .vehicles import E_CARGO_BIKE, Vehicle
 
+ROUTE_CACHE_DIR = Path(__file__).resolve().parents[1] / "outputs" / "routes"  # git-ignored
+CACHE_VERSION = "1"  # bump when the solver model changes, so old routes are not reused
 ROAD_TYPES = ["motorway", "trunk", "primary", "secondary", "tertiary",
               "unclassified", "residential", "living_street", "service"]
 ROUTED_PARAMS = (["urban_speed_factor", "max_routes", "solver_time_limit_s", "solver_tour_penalty_min",
@@ -34,6 +41,7 @@ ROUTED_PARAMS = (["urban_speed_factor", "max_routes", "solver_time_limit_s", "so
                   "stop_service_fixed_min", "stop_service_min_per_eup", "drop_scale",
                   "capacity_rounding_step_eup", "loading_fixed_min", "loading_per_eup_min", "max_shift_h",
                   "lm_start_h", "hgv_night_ban_end_h", "offhours_deadline_h"]
+                 + ["solver_solution_limit", "shippers_bundled", "lm_bundling", "demand_factor"]
                  + [f"speed_kmh_{t}" for t in ROAD_TYPES])
 
 
@@ -59,6 +67,8 @@ class RoutedTotals:
     avg_weight_kg: float = 0.0  # from the customer mix (customer_categories.csv)
     chilled_share: float = 0.0  # from the customer mix
     driver_night_h: float = 0.0  # paid driver hours inside the legal night (night_start_h..night_end_h)
+    customer_stops: int = 0  # customer deliveries today (one per customer, all shippers together)
+    window_mix: Tuple[Tuple[float, float], ...] = ()  # (window end h, share of deliveries), for the road check
     unserved_stops: int = 0
     unserved_eup: float = 0.0
     split_stops: int = 0
@@ -88,6 +98,11 @@ class RoutedPlan:
     unserved: List[Stop]
     hub_snap_m: float
     warnings: List[str] = field(default_factory=list)
+    solve_s: float = 0.0  # solver time when the routes were computed (0 if never solved here)
+    cached: bool = False  # routes loaded from Prototype/outputs/routes/
+    stopped_by: str = ""
+    solutions: int = 0
+    fleets: int = 1  # separate shipper fleets (bundling off); tours shown are one shipper's
 
 
 @dataclass
@@ -117,7 +132,11 @@ def capacity_units(v: Vehicle, step_eup: float, avg_weight_kg: float) -> int:
 
 
 def split_stops(stops: Sequence[Stop], step_eup: float, cap_units: int) -> Tuple[List[Stop], List[int], int]:
-    """Solver nodes: a stop larger than one vehicle is split into several deliveries."""
+    """Solver nodes: a stop larger than one vehicle is split into several deliveries.
+
+    Space is counted in whole units (a quarter pallet still takes one roll container);
+    each node's `eup` stays the real amount of goods, used for cost per pallet.
+    """
     nodes: List[Stop] = []
     units: List[int] = []
     n_split = 0
@@ -127,7 +146,7 @@ def split_stops(stops: Sequence[Stop], step_eup: float, cap_units: int) -> Tuple
         n_split += parts > 1
         for k in range(parts):
             part = min(cap_units, u - k * cap_units) if cap_units > 0 else u
-            nodes.append(Stop(s.customer, part * step_eup, s.window_start_h, s.window_end_h))
+            nodes.append(Stop(s.customer, s.eup * part / u, s.window_start_h, s.window_end_h))
             units.append(part)
     return nodes, units, n_split
 
@@ -206,6 +225,50 @@ def schedule_shifts(tours: Sequence[TimedTour], load_min: Sequence[float], max_s
     return shifts
 
 
+def route_key(T, D, units, service, windows, cap, n_veh, depart, tour_max, penalty, limit, sol_limit) -> str:
+    """Hash of every input that can change the solver's answer."""
+    h = hashlib.sha256()
+    h.update(f"{CACHE_VERSION}|{ORTOOLS_VERSION}|{cap}|{n_veh}|{depart:.4f}|{tour_max:.4f}|{penalty:.4f}|"
+             f"{sol_limit}|{limit if sol_limit <= 0 else 'n/a'}".encode())
+    for arr in (T, D):
+        h.update(np.round(np.asarray(arr, dtype=float), 4).tobytes())
+    h.update(json.dumps([list(units), [round(float(x), 4) for x in service],
+                         [[round(float(a), 4), round(float(b), 4)] for a, b in windows]]).encode())
+    return h.hexdigest()[:24]
+
+
+def solve_cached(T, D, units, service, windows, cap, n_veh, depart, tour_max, penalty, limit, sol_limit,
+                 cache_dir: Optional[Path]):
+    """solve_vrp_tw with a disk cache in Prototype/outputs/routes/<hash>.json.
+
+    Returns (TimedSolution, solve_seconds, cached). With a solution limit the time
+    limit does not enter the key: the search is deterministic.
+    """
+    key = route_key(T, D, units, service, windows, cap, n_veh, depart, tour_max, penalty, limit, sol_limit)
+    path = cache_dir / f"{key}.json" if cache_dir else None
+    if path and path.exists():
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+            tours = [TimedTour(**t) for t in d["tours"]]
+            return (TimedSolution(tours, d["unserved"], d["status"], d["solutions"], d["stopped_by"]),
+                    d["solve_s"], True)
+        except (ValueError, KeyError, TypeError):
+            pass  # unreadable cache entry: solve again and overwrite it
+    t0 = time.time()
+    sol = solve_vrp_tw(T.tolist(), D.tolist(), units, service, windows, cap, n_veh, depart, tour_max, penalty,
+                       limit, solution_limit=sol_limit)
+    solve_s = time.time() - t0
+    if path:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({
+                "tours": [t.__dict__ for t in sol.tours], "unserved": sol.unserved, "status": sol.status,
+                "solutions": sol.solutions, "stopped_by": sol.stopped_by, "solve_s": solve_s}), encoding="utf-8")
+        except OSError:
+            pass  # read-only disk: the run still works, just uncached
+    return sol, solve_s, False
+
+
 class _NetCache:
     """Road network and customer matrix, kept between calls (sliders, sensitivities)."""
 
@@ -244,7 +307,8 @@ def _customer_matrix(net: RoadNet, customers: Sequence[Customer]):
 
 def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence[Customer],
                    categories: Mapping[str, Category], overrides: Optional[Mapping[str, float]] = None,
-                   time_limit_s: Optional[float] = None, roads_file: Path = ROADS_FILE) -> RoutedPlan:
+                   time_limit_s: Optional[float] = None, roads_file: Path = ROADS_FILE,
+                   solution_limit: Optional[int] = None, cache_dir: Optional[Path] = ROUTE_CACHE_DIR) -> RoutedPlan:
     """Plan one day of last-mile tours from the hub and return the day totals.
 
     `P` maps parameter names to values (see ROUTED_PARAMS and the product-mix
@@ -270,8 +334,18 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
         problems.append("max_shift_h, max_routes and capacity_rounding_step_eup must be > 0")
     if P["stop_service_fixed_min"] < 0 or P["stop_service_min_per_eup"] < 0 or P["urban_speed_factor"] <= 0:
         problems.append("service times must be >= 0 and urban_speed_factor > 0")
+    n_ship = P["shippers_bundled"]
+    if not (n_ship >= 1 and float(n_ship).is_integer()):
+        problems.append("shippers_bundled must be a whole number >= 1")
+    if not (0 < P["demand_factor"] <= 20 and math.isfinite(P["demand_factor"])):
+        problems.append("demand_factor must be in (0, 20]")
     if problems:
         raise InputError("; ".join(problems))
+    n_ship = int(n_ship)
+    # Bundling on (default): the hub consolidates all shippers into one routing.
+    # Off: every shipper delivers its 1/N share of each customer's demand with its
+    # own fleet. Shippers are symmetric, so one shipper is routed and scaled by N.
+    split = 1 if P["lm_bundling"] == 1 or n_ship == 1 else n_ship
 
     warnings: List[str] = []
     step = P["capacity_rounding_step_eup"]
@@ -281,11 +355,15 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
     cap = capacity_units(vehicle, step, avg_w)
     if cap < 1:
         raise InputError(f"{vehicle.name} cannot carry one {step:g}-EUP unit at {avg_w:.0f} kg/EUP")
-    stops = build_stops(customers, categories, P["drop_scale"])
-    volume = sum(categories[c.category].eup_per_day for c in customers if c.category in categories)
+    stops = build_stops(customers, categories, P["drop_scale"], P["demand_factor"] / split)
+    volume = P["demand_factor"] * sum(categories[c.category].eup_per_day for c in customers if c.category in categories)
     if not stops:
         raise InputError("no customer has demand > 0 (check customer_categories.csv)")
     nodes, units, n_split = split_stops(stops, step, cap)
+    ends: Dict[float, int] = {}
+    for s_ in stops:
+        ends[s_.window_end_h] = ends.get(s_.window_end_h, 0) + 1
+    window_mix = tuple(sorted((e, c / len(stops)) for e, c in ends.items()))
 
     hub = (P["hub_lat"], P["hub_lon"])
     nearest = min(haversine_m(hub[0], hub[1], c.lat, c.lon) for c in customers)
@@ -329,9 +407,13 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
 
     n_veh = int(min(P["max_routes"], len(nodes)))
     limit = P["solver_time_limit_s"] if time_limit_s is None else time_limit_s
-    sol: TimedSolution = solve_vrp_tw(T.tolist(), D.tolist(), [0] + units, service, windows, cap, n_veh,
-                                      depart_earliest, max_shift_min - full_load_min,
-                                      P["solver_tour_penalty_min"], limit)
+    sol_limit = int(P["solver_solution_limit"] if solution_limit is None else solution_limit)
+    sol, solve_s, cached = solve_cached(T, D, [0] + units, service, windows, cap, n_veh, depart_earliest,
+                                        max_shift_min - full_load_min, P["solver_tour_penalty_min"],
+                                        limit, sol_limit, cache_dir)
+    if sol.stopped_by == "time limit" and sol_limit > 0:
+        warnings.append(f"solver hit the {limit:g} s safety limit before {sol_limit} solutions: "
+                        "result depends on machine speed (raise solver_time_limit_s)")
     if sol.unserved and len(sol.tours) >= n_veh:
         warnings.append(f"all {n_veh} tour slots used and stops left over: raise max_routes")
 
@@ -367,9 +449,21 @@ def plan_last_mile(P: Mapping[str, float], vehicle: Vehicle, customers: Sequence
         driver_night_h=sum(night_overlap_h(s.start_min / 60, max(s.end_min - s.start_min, min_shift) / 60,
                                            P.get("night_start_h", 23), P.get("night_end_h", 6)) for s in shifts),
         unserved_stops=len(unserved), unserved_eup=sum(s.eup for s in unserved),
-        split_stops=n_split,
+        split_stops=n_split, window_mix=window_mix, customer_stops=len(stops),
     )
-    return RoutedPlan(totals, sol.tours, nodes, unserved, hub_snap, warnings)
+    if split > 1:
+        totals = scale_totals(totals, split)
+    return RoutedPlan(totals, sol.tours, nodes, unserved, hub_snap, warnings, solve_s, cached, sol.stopped_by,
+                      sol.solutions, split)
+
+
+ADDITIVE = ("pallets", "stops", "tours", "vehicles", "km", "drive_h", "service_h", "wait_h", "load_h", "vehicle_h",
+            "driver_h", "pre_deadline_vehicle_h", "driver_night_h", "unserved_stops", "unserved_eup", "split_stops")
+
+
+def scale_totals(t: RoutedTotals, n: int) -> RoutedTotals:
+    """n identical, separate fleets: day totals times n; averages, times and volume unchanged."""
+    return dataclasses.replace(t, **{f: getattr(t, f) * n for f in ADDITIVE})
 
 
 def is_bike(v: Vehicle) -> bool:

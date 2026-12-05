@@ -13,7 +13,9 @@ cd Prototype
 ../.venv/bin/python -m unittest discover tests
 ```
 
-Levers for the live demo: `--vehicle "E-truck 7.5 t, electric"`, `--drop-scale 3`, `--hub 47.3915,8.4886`, `--time-limit 10`.
+Levers for the live demo: `--vehicle "E-truck 7.5 t, electric"`, `--drop-scale 3`, `--hub 47.3913,8.4893`, `--shippers 3 --no-bundling`, `--offhours citytrans`.
+
+Solved routes are cached in `Prototype/outputs/routes/` (git-ignored), keyed by a hash of every routing input. The search stops after a fixed number of solutions (`solver_solution_limit`), not after a time, so the same inputs always give the same routes. A cached run takes about 3 s, and the output says whether the routes were cached or solved and how long solving took.
 
 ## Routed last mile
 
@@ -25,7 +27,8 @@ The sheet's formula spreads stops evenly over an area (`k·√(area/stops)`), fi
 4. **Tours:** OR-Tools VRP with vehicle capacity (the tightest of floor EUP, roll containers and payload ÷ average pallet weight), time windows, service time per stop (fixed + per EUP) and the HGV night ban (> 3.5 t not before 05:00). Customers larger than a vehicle get split deliveries. The solver time limit is 25 s.
 5. **Vehicles and drivers:** tours are retimed within their windows and chained into shifts of at most `max_shift_h`. A tour starts after the previous one returns and the vehicle is reloaded. Driver hours are the paid shift lengths, at least `min_driver_shift_h`.
 6. **Cost:** last mile per pallet = (km × CHF/km + vehicle hours × (CST hourly rate − driver rate) + driver hours × driver rate + congestion/fuel and chilled surcharges) ÷ pallets delivered. Off-hours is its own line for road and CST: by default the ArG night premium (25 %) on driver hours between 23:00 and 06:00, because the model is full cost and the Citytrans surcharge is a market price. CST hourly rates already include the driver, so they are split, not topped up. The driver rate is CST `staff_cost_chf_h`. Vehicles, tours, charging and lead time come from the routed plan too. The road chain is unchanged; it gets the same district volume, drop size and area.
-7. **Comparison:** `main.py` prints the last mile three ways: formula with sheet inputs, formula with district inputs, and routed with district inputs. The gap between the last two is the method, not the inputs.
+7. **Road vs windows:** with the customers' windows, the road check works out which stops of a sheet-style truck tour still arrive in time. The truck leaves at 05:00 (night ban), then loads and drives 50 km. It reports missed deliveries, the extra tours and trucks needed to meet every window, and that scenario's cost per pallet as a separate line.
+8. **Comparison:** `main.py` prints the last mile three ways: formula with sheet inputs, formula with district inputs, and routed with district inputs. The gap between the last two is the method, not the inputs.
 
 Drop size in routed mode: `drop_scale` = f bundles f days of a customer's demand into one delivery every f days. Volume stays the same, while drops get bigger and stops sparser. This also fixes the formula artefact where CST cost stayed at 47.45 for drops of 3 to 10: once a drop fills the van, every formula tour becomes hub → 1 stop → hub and stop spacing drops out.
 
@@ -37,6 +40,8 @@ Drop size in routed mode: `drop_scale` = f bundles f days of a customer's demand
 | `hub_lat`, `hub_lon` | 47.3880147, 8.5163542 | inner-city hub: Pfingstweidstrasse 31, 8005 Zürich (office building), geocoded with OSM Nominatim |
 | `hub_edge_lat`, `hub_edge_lon` | 47.3913167, 8.4893332 | city-edge hub: Gewerbehaus at Zürich Altstetten station, represented by the station point (Altstetterplatz 12) because the building is not in OSM (team decision) |
 | `weight_kg`, `chilled_share` (customer_categories.csv) | 200–450 kg/EUP, 5–90% chilled by category | routed mode takes the average pallet weight and chilled share from the district's customer mix instead of the sheet's product shares |
+| `lm_bundling`, `demand_factor`, `wage_factor` | 1, 1, 1 | levers: bundling off = each of N shippers delivers its 1/N share of every customer with its own fleet (space rounds up to whole roll containers); volume and wage sensitivities (wage scales the driver share of the hourly rates and hub staff) |
+| `solver_solution_limit`, `sensitivity_solution_limit` | 300, 120 | deterministic stop; `solver_time_limit_s` / `sensitivity_time_limit_s` (30 s / 15 s) are only safety caps |
 | `switch_night_premium`, `night_premium_share`, `night_start_h`, `night_end_h` | 1, 25%, 23:00, 06:00 | full-cost off-hours: Swiss ArG night supplement on driver hours 23:00–06:00, road and CST alike; 0 = sheet method (Citytrans 50% of the full hourly rate before 07:00), also `--offhours citytrans` |
 | `stop_service_fixed_min` / `stop_service_min_per_eup` | 10 min / 1.5 min | same as the formula's stop time; ≈ CST 5 min per 1,000 kg × 312 kg |
 | `min_driver_shift_h` | 4 h | short early shifts; idle driver time is a real cost |

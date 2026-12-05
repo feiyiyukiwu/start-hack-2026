@@ -114,13 +114,15 @@ def load_categories(path: Path = CATEGORIES_FILE) -> Dict[str, Category]:
 
 
 def build_stops(customers: Sequence[Customer], categories: Mapping[str, Category],
-                drop_scale: float = 1.0) -> List[Stop]:
+                drop_scale: float = 1.0, eup_factor: float = 1.0) -> List[Stop]:
     """Deliveries for one planning day.
 
     drop_scale f >= 1 bundles f days of a customer's demand into one delivery
     every f days: each stop carries f times the daily demand and only every
     f-th customer (deterministic) is visited today. Daily volume stays the
     same, drops get bigger and stops sparser. f = 1 is daily delivery.
+    `eup_factor` scales every customer's demand (volume sensitivity, 1/N for one
+    of N unbundled shippers).
     """
     if not drop_scale or not math.isfinite(drop_scale) or drop_scale < 1:
         raise ValueError("drop_scale must be a number >= 1")
@@ -133,7 +135,7 @@ def build_stops(customers: Sequence[Customer], categories: Mapping[str, Category
         # visit a customer when the running share crosses a whole number: exactly 1/f of them, evenly spread
         before, acc = acc, acc + 1.0 / drop_scale
         if math.floor(acc + 1e-9) > math.floor(before + 1e-9):
-            stops.append(Stop(c, cat.eup_per_day * drop_scale, cat.window_start_h, cat.window_end_h))
+            stops.append(Stop(c, cat.eup_per_day * drop_scale * eup_factor, cat.window_start_h, cat.window_end_h))
     return stops
 
 

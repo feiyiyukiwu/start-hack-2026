@@ -67,6 +67,19 @@ class NightAndMixTest(unittest.TestCase):
         self.assertAlmostEqual(c, 0.75)
 
 
+class CacheKeyTest(unittest.TestCase):
+    def test_key_changes_with_inputs(self):
+        import numpy as np
+        from src.lastmile import route_key
+        T = np.ones((3, 3))
+        args = (T, T, [0, 1, 1], [0, 5, 5], [(0, 1440)] * 3, 4, 2, 300, 480, 30, 25, 100)
+        k = route_key(*args)
+        self.assertEqual(k, route_key(*args))
+        self.assertNotEqual(k, route_key(*args[:5], 5, *args[6:]))  # capacity
+        self.assertNotEqual(k, route_key(T * 2, *args[1:]))
+        self.assertEqual(k, route_key(*args[:10], 99, 100))  # time limit irrelevant under a solution limit
+
+
 class CapacityTest(unittest.TestCase):
     def test_van_capacity_is_payload_bound(self):
         # 850 kg payload / 312.5 kg per EUP = 2.72 EUP -> 5 half-pallet units (floor would allow 8)
@@ -183,6 +196,27 @@ class CostHookTest(unittest.TestCase):
             + r.cst_breakdown["Last-mile driver"]
         self.assertAlmostEqual(km_time * R.pallets, R.km * v.variable_chf_km + R.vehicle_h * v.fixed_chf_h, places=6)
 
+    def test_wage_factor_moves_both_chains(self):
+        lo = evaluate(PARAMS, VEHICLES, Scenario(), {"wage_factor": 0.8}, lastmile=totals())
+        hi = evaluate(PARAMS, VEHICLES, Scenario(), {"wage_factor": 1.2}, lastmile=totals())
+        self.assertGreater(hi.road_cost, lo.road_cost)
+        self.assertGreater(hi.cst_breakdown["Last-mile driver"], lo.cst_breakdown["Last-mile driver"])
+        self.assertAlmostEqual(hi.cst_breakdown["Last-mile vehicle time"], lo.cst_breakdown["Last-mile vehicle time"])
+        with self.assertRaises(InputError):
+            evaluate(PARAMS, VEHICLES, Scenario(), {"wage_factor": 0}, lastmile=totals())
+
+    def test_road_window_check(self):
+        mix = ((7.0, 0.8), (11.0, 0.2))
+        r = evaluate(PARAMS, VEHICLES, Scenario(), lastmile=totals(window_mix=mix))
+        w = r.road_windows
+        self.assertGreater(w["missed"], 0)  # truck leaves 05:00 + loading + 50 km: little time before 07:00
+        self.assertLessEqual(w["missed"], w["deliveries"])
+        self.assertGreater(w["trucks_needed"], w["trucks_now"])
+        self.assertGreater(w["cost_per_pallet"], r.road_cost)
+        late = evaluate(PARAMS, VEHICLES, Scenario(), lastmile=totals(window_mix=((23.0, 1.0),)))
+        self.assertEqual(late.road_windows["missed"], 0)
+        self.assertIsNone(evaluate(PARAMS, VEHICLES).road_windows)  # formula mode untouched
+
     def test_nothing_delivered_is_a_readable_error(self):
         with self.assertRaises(InputError):
             evaluate(PARAMS, VEHICLES, Scenario(), lastmile=totals(pallets=0))
@@ -198,7 +232,8 @@ class RoutedIntegrationTest(unittest.TestCase):
         cls.cats = load_categories()
 
     def cost(self, vehicle=VAN, **ov):
-        plan = plan_last_mile(PARAMS, VEHICLES[vehicle], self.customers, self.cats, ov, time_limit_s=2)
+        plan = plan_last_mile(PARAMS, VEHICLES[vehicle], self.customers, self.cats, ov, time_limit_s=10,
+                              solution_limit=60, cache_dir=None)
         r = evaluate(PARAMS, VEHICLES, dataclasses.replace(Scenario(), lm_vehicle=vehicle),
                      {**ov, "daily_volume_per_shipper": plan.totals.volume_eup / PARAMS["shippers_bundled"]},
                      lastmile=plan.totals)
@@ -215,6 +250,34 @@ class RoutedIntegrationTest(unittest.TestCase):
             self.assertGreater(abs(other.cst_cost_excl_main_haul - base.cst_cost_excl_main_haul), 0.1)
             self.assertNotAlmostEqual(other.m_max, base.m_max, places=1)
         self.assertGreater(edge.lm_km_per_pallet, base.lm_km_per_pallet)
+
+    def test_same_inputs_same_routes_and_cache(self):
+        tmp = Path(tempfile.mkdtemp())
+        run = lambda: plan_last_mile(PARAMS, VEHICLES[VAN], self.customers, self.cats, None, time_limit_s=10,
+                                     solution_limit=60, cache_dir=tmp)
+        a, b = run(), run()
+        self.assertFalse(a.cached)
+        self.assertTrue(b.cached)
+        self.assertEqual(a.stopped_by, "solution limit")
+        fresh = plan_last_mile(PARAMS, VEHICLES[VAN], self.customers, self.cats, None, time_limit_s=10,
+                               solution_limit=60, cache_dir=None)
+        self.assertEqual([t.stops for t in a.tours], [t.stops for t in fresh.tours])  # deterministic search
+        self.assertEqual([t.stops for t in a.tours], [t.stops for t in b.tours])
+        self.assertEqual(len(list(tmp.glob("*.json"))), 1)
+
+    def test_bundling_off_runs_separate_fleets(self):
+        on, p_on = self.cost(shippers_bundled=3, lm_bundling=1)
+        off, p_off = self.cost(shippers_bundled=3, lm_bundling=0)
+        self.assertEqual(p_off.fleets, 3)
+        self.assertAlmostEqual(p_off.totals.pallets, p_on.totals.pallets, places=6)  # same goods
+        self.assertGreater(p_off.totals.tours, p_on.totals.tours)
+        self.assertGreater(off.cst_cost_excl_main_haul, on.cst_cost_excl_main_haul)
+
+    def test_demand_factor_scales_volume(self):
+        _, base = self.cost()
+        _, double = self.cost(demand_factor=2)
+        self.assertAlmostEqual(double.totals.volume_eup, 2 * base.totals.volume_eup)
+        self.assertAlmostEqual(double.totals.pallets, 2 * base.totals.pallets)
 
 
 if __name__ == "__main__":

@@ -147,12 +147,15 @@ class TimedSolution:
     tours: List[TimedTour] = field(default_factory=list)
     unserved: List[int] = field(default_factory=list)
     status: str = ""
+    solutions: int = 0  # solutions the search went through
+    stopped_by: str = ""  # "solution limit" (deterministic) or "time limit" (timing-dependent)
 
 
 def solve_vrp_tw(time_min, dist_km, units: Sequence[int], service_min: Sequence[float],
                  windows_min: Sequence[Sequence[float]], capacity: int, n_vehicles: int,
                  depart_earliest_min: float, tour_max_min: float, tour_penalty_min: float = 0.0,
-                 time_limit_s: float = 5.0, max_wait_min: float = 120.0) -> TimedSolution:
+                 time_limit_s: float = 5.0, max_wait_min: float = 120.0,
+                 solution_limit: int = 0) -> TimedSolution:
     """Capacitated VRP with time windows from hub node 0.
 
     Every vehicle slot is one tour; a real vehicle may drive several tours
@@ -160,6 +163,11 @@ def solve_vrp_tw(time_min, dist_km, units: Sequence[int], service_min: Sequence[
     service start at node i; node 0's window bounds the tour's return.
     Unreachable or oversized stops are dropped with a large penalty and
     reported as unserved instead of failing.
+
+    Deterministic search: OR-Tools routing has no random seed; only a wall-clock
+    stop makes results vary. With `solution_limit` > 0 the search stops after that
+    many solutions (same inputs -> same routes); `time_limit_s` is then only a
+    safety net, and `stopped_by` tells which limit ended the search.
     """
     n = len(time_min)
     if n < 2:
@@ -209,10 +217,15 @@ def solve_vrp_tw(time_min, dist_km, units: Sequence[int], service_min: Sequence[
     params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
     params.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
     params.time_limit.FromMilliseconds(max(500, int(time_limit_s * 1000)))
+    if solution_limit > 0:
+        params.solution_limit = int(solution_limit)
+    count = [0]
+    routing.AddAtSolutionCallback(lambda: count.__setitem__(0, count[0] + 1))
 
     sol = routing.SolveWithParameters(params)
     if sol is None:
-        return TimedSolution(unserved=list(range(1, n)), status="no solution found")
+        return TimedSolution(unserved=list(range(1, n)), status="no solution found", solutions=count[0])
+    stopped = "solution limit" if solution_limit > 0 and count[0] >= solution_limit else "time limit"
 
     tours: List[TimedTour] = []
     for v in range(n_vehicles):
@@ -233,4 +246,4 @@ def solve_vrp_tw(time_min, dist_km, units: Sequence[int], service_min: Sequence[
             ret = sol.Value(tdim.CumulVar(idx)) / 60.0
             tours.append(TimedTour(stops, sum(int(units[s]) for s in stops), depart, ret, arrivals, drive, serv, km))
     served = {s for t in tours for s in t.stops}
-    return TimedSolution(tours, [i for i in range(1, n) if i not in served], "ok")
+    return TimedSolution(tours, [i for i in range(1, n) if i not in served], "ok", count[0], stopped)

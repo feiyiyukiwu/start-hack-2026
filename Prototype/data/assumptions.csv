@@ -63,8 +63,8 @@ speed_kmh_living_street,20,km/h,placeholder free-flow speed by OSM road type,rou
 speed_kmh_service,20,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
 urban_speed_factor,0.7,factor,placeholder for congestion and stops,routing demo: multiplies every road speed
 max_routes,400,routes,"Our assumption (solver setting)",routed last mile: upper bound on tours the solver may open; raise if customers stay unserved
-solver_time_limit_s,25,s,"Our assumption (solver setting)",routed last mile: search time for the full district (brief: live demo under ~30 s)
-sensitivity_time_limit_s,5,s,"Our assumption (solver setting)",routed last mile: shorter search for each sensitivity rerun
+solver_time_limit_s,30,s,"Our assumption (solver setting)",routed last mile: safety cap only; the search normally stops at solver_solution_limit (deterministic)
+sensitivity_time_limit_s,15,s,"Our assumption (solver setting)",routed last mile: safety cap for each sensitivity rerun
 solver_tour_penalty_min,30,min,"Our assumption (solver setting)",routed last mile: penalty per opened tour in the solver objective so it prefers fewer fuller tours; not a cost
 road_net_buffer_km,1,km,"Our assumption (solver setting)",routed last mile: road network is clipped to the district + hub box plus this margin
 hub_min_distance_to_customer_m,50,m,"Our assumption (plausibility check)",warn when the hub sits on top of a customer
@@ -80,3 +80,8 @@ switch_night_premium,1,0/1,"Model switch (routed mode only)","1 = full-cost driv
 night_premium_share,0.25,share of driver wage,"Public rule: Swiss Labour Act (ArG Art. 17b), 25% wage supplement for temporary night work","applied to driver hours between night_start_h and night_end_h, road and CST alike"
 night_start_h,23,clock h,"Public rule: Swiss Labour Act (ArG Art. 10), night work 23:00-06:00",start of the legal night
 night_end_h,6,clock h,"Public rule: Swiss Labour Act (ArG Art. 10), night work 23:00-06:00",end of the legal night
+solver_solution_limit,300,solutions,"Our assumption (solver setting; measured: van ~320 solutions in 25 s, gains flatten)","routed: search stops after this many solutions, so the same inputs always give the same routes"
+sensitivity_solution_limit,120,solutions,"Our assumption (solver setting)",routed: deterministic stop for each sensitivity rerun
+lm_bundling,1,0/1,"Model switch (routed mode)","1 = CST hub bundles all shippers into one routing; 0 = each of shippers_bundled shippers delivers its 1/N share of every customer with its own fleet"
+demand_factor,1,factor,"Our assumption (lever)","routed: scales every customer's daily demand (volume sensitivity); 1 = customer_categories.csv"
+wage_factor,1,factor,"Our assumption (lever)","routed: scales driver and hub-staff wages (driver share of the CST hourly rates = staff_cost_chf_h); CST handling rates per EUP are left unchanged"

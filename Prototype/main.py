@@ -41,6 +41,18 @@ def print_costs(r, scenario: Scenario) -> None:
           f"({r.lm_vehicles:.0f} vehicles); lead time/pallet: road {r.road_lead_time_h:.2f} h, CST {r.cst_lead_time_h:.2f} h")
     for k, v in r.checks.items():
         print(f"  check {k}: {v}")
+    w = r.road_windows
+    if w:
+        print(f"\nRoad vs customer windows (truck leaves 05:00 after the HGV night ban, first stop "
+              f"{int(w['first_arrival_h']):02d}:{round(w['first_arrival_h'] % 1 * 60):02d}):")
+        print(f"  {w['missed']:,.0f} of {w['deliveries']:,.0f} road deliveries/day miss their window "
+              f"({w['missed'] / w['deliveries']:.0%})")
+        print(f"  to meet all windows road needs {w['tours_needed']:,.0f} tours and {w['trucks_needed']:,.0f} trucks "
+              f"(+{w['extra_trucks']:,.0f} vs {w['trucks_now']:,.0f})")
+        print(f"  scenario 'road meets windows': {w['cost_per_pallet']:.2f} CHF/pallet "
+              f"(vs {r.road_cost:.2f}); M_max would be {w['cost_per_pallet'] - r.cst_cost_excl_main_haul:.2f}")
+        for end_h, stops, first in w["impossible"]:
+            print(f"  impossible: {stops:,.0f} deliveries due by {end_h:05.2f} h, but the first truck arrives {first:.2f} h")
     for w in r.warnings:
         print(f"  WARNING {w}")
 
@@ -62,44 +74,57 @@ def print_sensitivity(params, vehicles, scenario: Scenario) -> None:
 # ------------------------------------------------------------------ routed
 
 class Routed:
-    """Everything one routed run needs; `run` returns (Result, RoutedPlan) for one set of levers."""
+    """Everything one routed run needs; `run` returns (Result, RoutedPlan, overrides) for one set of levers."""
 
-    def __init__(self, params, vehicles, scenario, district, time_limit):
+    def __init__(self, params, vehicles, scenario, district, time_limit, base_overrides=None):
         self.params, self.vehicles, self.scenario = params, vehicles, scenario
         self.customers = load_customers(district)
         self.categories = load_categories()
         self.area = district_area_km2(district)
         self.time_limit = time_limit
+        self.base = dict(base_overrides or {})  # levers from the command line, kept for every run
+        self.runs = self.cached = 0
 
-    def district_overrides(self, totals):
+    def district_overrides(self, totals, ov):
         """Feed the district into the sheet inputs so both chains see the same volume, drops and area."""
-        P = self.params
+        P = {**self.params, **ov}
         N, ovl = P["shippers_bundled"], P["address_overlap_share"]
-        bundled_drop = totals.pallets / totals.stops if totals.stops else P["drop_size_eup"]
-        ov = {"daily_volume_per_shipper": totals.volume_eup / N,
-              # per-shipper drop, so that the formula's bundled CST drop equals the routed drop
-              "drop_size_eup": bundled_drop * (1 - ovl * (N - 1) / N)}
+        customer_drop = totals.volume_eup / totals.customer_stops if totals.customer_stops else P["drop_size_eup"]
+        d = {"daily_volume_per_shipper": totals.volume_eup / N,
+             # per-shipper drop, so that the formula's bundled CST drop equals the routed customer drop
+             "drop_size_eup": customer_drop * (1 - ovl * (N - 1) / N)}
         if self.area > 0:
-            ov["service_area_km2"] = self.area
-        return ov
+            d["service_area_km2"] = self.area
+        return d
 
-    def run(self, vehicle=None, drop_scale=None, hub=None, scenario=None, time_limit=None):
+    def run(self, vehicle=None, drop_scale=None, hub=None, scenario=None, sensitivity=False, **levers):
         sc = scenario or self.scenario
         if vehicle:
             sc = dataclasses.replace(sc, lm_vehicle=vehicle)
-        ov = {}
+        ov = {**self.base, **levers}
         if drop_scale is not None:
             ov["drop_scale"] = drop_scale
         if hub is not None:
             ov["hub_lat"], ov["hub_lon"] = hub
         if sc.lm_vehicle not in self.vehicles:
             raise InputError(f"unknown last-mile vehicle {sc.lm_vehicle!r}; choose one of {sorted(self.vehicles)}")
-        plan = plan_last_mile(self.params, self.vehicles[sc.lm_vehicle], self.customers, self.categories, ov,
-                              time_limit if time_limit is not None else self.time_limit)
-        dist = self.district_overrides(plan.totals)
-        r = evaluate(self.params, self.vehicles, sc, {**ov, **dist}, lastmile=plan.totals)
+        P = self.params
+        limit = P["sensitivity_time_limit_s"] if sensitivity else self.time_limit
+        sols = P["sensitivity_solution_limit"] if sensitivity else P["solver_solution_limit"]
+        plan = plan_last_mile(P, self.vehicles[sc.lm_vehicle], self.customers, self.categories, ov,
+                              limit, solution_limit=int(sols))
+        self.runs += 1
+        self.cached += plan.cached
+        dist = self.district_overrides(plan.totals, ov)
+        r = evaluate(P, self.vehicles, sc, {**ov, **dist}, lastmile=plan.totals)
         r.warnings.extend(plan.warnings)
         return r, plan, dist
+
+
+def solve_note(plan) -> str:
+    how = "deterministic, solution limit" if plan.stopped_by == "solution limit" else "stopped by TIME limit"
+    src = "cached" if plan.cached else "solved now"
+    return f"routes {src}: solve time {plan.solve_s:.1f} s, {plan.solutions} solutions ({how})"
 
 
 def print_tours(plan, max_lines=6) -> None:
@@ -151,17 +176,18 @@ def print_comparison(params, vehicles, scenario, routed_result, dist) -> None:
 
 def print_routed_sensitivity(rt: Routed, base_scale, base_hub, limit) -> None:
     P = rt.params
-    print(f"\n== Sensitivity (routed, {limit:g} s solver each): CHF/pallet ==")
+    limit = P["sensitivity_solution_limit"]
+    print(f"\n== Sensitivity (routed, {limit:g} solutions each, deterministic): CHF/pallet ==")
     print(f"{'drop scale':>10} {'EUP/stop':>9} {'stops':>6} {'tours':>6} {'veh':>5} {'road':>8} {'CST excl M':>11} {'M_max':>8}")
     for f in (1, 2, 3, 5, 10):
-        r, p, _ = rt.run(drop_scale=f, hub=base_hub, time_limit=limit)
+        r, p, _ = rt.run(drop_scale=f, hub=base_hub, sensitivity=True)
         t = p.totals
         print(f"{f:>10g} {t.pallets / t.stops:>9.2f} {t.stops:>6} {t.tours:>6} {t.vehicles:>5} "
               f"{r.road_cost:>8.2f} {r.cst_cost_excl_main_haul:>11.2f} {r.m_max:>8.2f}")
     print("  drop scale f: every customer gets f days of demand once every f days (same volume, fewer and bigger drops)")
     print(f"{'vehicle':<32} {'tours':>6} {'veh':>5} {'stops/tour':>10} {'km/pal':>7} {'CST excl M':>11} {'M_max':>8}")
     for v in LM_VEHICLES:
-        r, p, _ = rt.run(vehicle=v, drop_scale=base_scale, hub=base_hub, time_limit=limit)
+        r, p, _ = rt.run(vehicle=v, drop_scale=base_scale, hub=base_hub, sensitivity=True)
         t = p.totals
         flag = f"  ({t.unserved_stops} unserved)" if t.unserved_stops else ""
         print(f"{v:<32} {t.tours:>6} {t.vehicles:>5} {t.stops_per_tour:>10.1f} {t.km_per_pallet:>7.2f} "
@@ -169,10 +195,36 @@ def print_routed_sensitivity(rt: Routed, base_scale, base_hub, limit) -> None:
     print("Hub position:")
     for label, loc, hub in (("Pfingstweidstrasse 31 (inner)", "Inner city", (P["hub_lat"], P["hub_lon"])),
                             ("Altstetten station (edge)", "City edge", (P["hub_edge_lat"], P["hub_edge_lon"]))):
-        r, p, _ = rt.run(drop_scale=base_scale, hub=hub, time_limit=limit,
+        r, p, _ = rt.run(drop_scale=base_scale, hub=hub, sensitivity=True,
                          scenario=dataclasses.replace(rt.scenario, hub_location=loc))
         print(f"  {label:<30} km/pallet {p.totals.km_per_pallet:>5.2f}  CST excl M {r.cst_cost_excl_main_haul:>6.2f}  "
               f"M_max {r.m_max:>6.2f}  {r.verdict}")
+
+    print("Hourly wage (drivers and hub staff; routes unchanged):")
+    for f in (0.8, 1.0, 1.2):
+        r, _, _ = rt.run(drop_scale=base_scale, hub=base_hub, sensitivity=True, wage_factor=f)
+        print(f"  wage x{f:<4g} road {r.road_cost:>7.2f}  CST excl M {r.cst_cost_excl_main_haul:>7.2f}  M_max {r.m_max:>6.2f}")
+    print("Daily volume (every customer's demand scaled):")
+    for f in (0.5, 1.0, 1.5, 2.0):
+        r, p, _ = rt.run(drop_scale=base_scale, hub=base_hub, sensitivity=True, demand_factor=f)
+        t = p.totals
+        print(f"  volume x{f:<4g} {t.volume_eup:>6.0f} EUP/day  tours {t.tours:>4}  veh {t.vehicles:>4}  road {r.road_cost:>7.2f}  "
+              f"CST excl M {r.cst_cost_excl_main_haul:>7.2f}  M_max {r.m_max:>6.2f}"
+              + (f"  ({t.unserved_stops} unserved)" if t.unserved_stops else ""))
+
+    print("\n== Bundling: every customer's demand split evenly over N shippers ==")
+    print("  off = each shipper runs its own tours from the hub; on = the CST hub bundles them into one routing")
+    print(f"{'N':>3} {'road':>8} {'CST off':>9} {'tours':>6} {'veh':>5} {'CST on':>8} {'tours':>6} {'veh':>5} "
+          f"{'M_max off':>10} {'M_max on':>9}")
+    for n in (1, 2, 3, 5):
+        common = dict(drop_scale=base_scale, hub=base_hub, sensitivity=True, shippers_bundled=n, address_overlap_share=1)
+        off, po, _ = rt.run(lm_bundling=0, **common)
+        on, pn, _ = rt.run(lm_bundling=1, **common)
+        print(f"{n:>3} {on.road_cost:>8.2f} {off.cst_cost_excl_main_haul:>9.2f} {po.totals.tours:>6} {po.totals.vehicles:>5} "
+              f"{on.cst_cost_excl_main_haul:>8.2f} {pn.totals.tours:>6} {pn.totals.vehicles:>5} "
+              f"{off.m_max:>10.2f} {on.m_max:>9.2f}")
+    print("  road: each shipper delivers its own share (status quo); every shipper serves every customer here."
+          " CST excl. main haul.")
 
 
 def parse_args(argv):
@@ -183,7 +235,9 @@ def parse_args(argv):
     ap.add_argument("--drop-scale", type=float, help="bundle this many days of demand per stop (>= 1)")
     ap.add_argument("--hub", help="hub position LAT,LON (default: hub_lat/hub_lon in assumptions.csv)")
     ap.add_argument("--district", default=DEFAULT_DISTRICT, help="customer cache slug (default kreis4_5)")
-    ap.add_argument("--time-limit", type=float, help="solver seconds for the main routed run")
+    ap.add_argument("--time-limit", type=float, help="solver safety cap in seconds for the main routed run")
+    ap.add_argument("--shippers", type=int, help="number of shippers N (default: shippers_bundled)")
+    ap.add_argument("--no-bundling", action="store_true", help="each shipper routes its own tours (no CST bundling)")
     ap.add_argument("--quick", action="store_true", help="skip the routed sensitivity runs")
     ap.add_argument("--offhours", choices=["night-premium", "citytrans"],
                     help="routed off-hours method (default: switch_night_premium in assumptions.csv)")
@@ -228,12 +282,18 @@ def main(argv=None) -> None:
                 except (ValueError, AssertionError):
                     raise InputError("--hub must look like 47.3893,8.5137")
             scale = args.drop_scale if args.drop_scale is not None else params["drop_scale"]
-            rt = Routed(params, vehicles, scenario, args.district, args.time_limit or params["solver_time_limit_s"])
+            base = {}
+            if args.shippers is not None:
+                base["shippers_bundled"] = args.shippers
+            if args.no_bundling:
+                base["lm_bundling"] = 0
+            rt = Routed(params, vehicles, scenario, args.district, args.time_limit or params["solver_time_limit_s"], base)
             t0 = time.time()
             result, plan, dist = rt.run(drop_scale=scale, hub=hub)
             print(f"\nDistrict {args.district}: {len(rt.customers)} OSM customers, {rt.area:.2f} km2, "
                   f"demand {plan.totals.volume_eup:g} EUP/day (sum of customer_categories.csv); "
-                  f"hub {hub[0]:.4f},{hub[1]:.4f}; routed in {time.time() - t0:.1f} s")
+                  f"hub {hub[0]:.4f},{hub[1]:.4f}; run took {time.time() - t0:.1f} s")
+            print(solve_note(plan) + (f"; bundling OFF: {plan.fleets} separate shipper fleets" if plan.fleets > 1 else ""))
             print_costs(result, scenario)
             print("Off-hours line: " + (
                 f"driver night premium {params['night_premium_share']:.0%} (ArG) on driver hours "
@@ -245,7 +305,10 @@ def main(argv=None) -> None:
             print_tours(plan)
             print_comparison(params, vehicles, scenario, result, dist)
             if not args.quick:
+                t1 = time.time()
                 print_routed_sensitivity(rt, scale, hub, params["sensitivity_time_limit_s"])
+                print(f"\nSensitivity routings: {rt.runs - 1}, of which {rt.cached - plan.cached} from cache "
+                      f"(Prototype/outputs/routes/); took {time.time() - t1:.1f} s")
     except (InputError, FileNotFoundError) as e:
         print(f"\nCannot calculate: {e}")
         return
