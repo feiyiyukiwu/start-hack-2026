@@ -62,9 +62,27 @@ speed_kmh_residential,30,km/h,placeholder free-flow speed by OSM road type,routi
 speed_kmh_living_street,20,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
 speed_kmh_service,20,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
 urban_speed_factor,0.7,factor,placeholder for congestion and stops,routing demo: multiplies every road speed
-max_routes,60,routes,placeholder,routing demo: maximum number of tours the solver may build
-solver_time_limit_s,5,s,placeholder,routing demo: time the route solver may search
-demo_hub_lat,47.3915,deg,placeholder near Zuerich Altstetten,routing demo hub only; not a decided CST hub
-demo_hub_lon,8.4886,deg,placeholder near Zuerich Altstetten,routing demo hub only; not a decided CST hub
-demo_stop_count,15,stops,placeholder,routing demo: customers picked from OSM places
-demo_radius_km,4,km,placeholder,routing demo: customers within this straight-line radius of the hub
+max_routes,400,routes,"Our assumption (solver setting)",routed last mile: upper bound on tours the solver may open; raise if customers stay unserved
+solver_time_limit_s,30,s,"Our assumption (solver setting)",routed last mile: safety cap only; the search normally stops at solver_solution_limit (deterministic)
+sensitivity_time_limit_s,15,s,"Our assumption (solver setting)",routed last mile: safety cap for each sensitivity rerun
+solver_tour_penalty_min,30,min,"Our assumption (solver setting)",routed last mile: penalty per opened tour in the solver objective so it prefers fewer fuller tours; not a cost
+road_net_buffer_km,1,km,"Our assumption (solver setting)",routed last mile: road network is clipped to the district + hub box plus this margin
+hub_min_distance_to_customer_m,50,m,"Our assumption (plausibility check)",warn when the hub sits on top of a customer
+stop_service_fixed_min,10,min,"Our assumption, same as fixed_time_per_stop_min of the formula","routed: park, paperwork, walk per stop"
+stop_service_min_per_eup,1.5,min per EUP,"Our assumption, about CST unload_min_per_1000kg (5) x 312 kg average pallet",routed: unloading per pallet delivered
+drop_scale,1,days bundled,"Our assumption (lever)","routed: 1 = daily delivery; f bundles f days of demand into one stop every f days (bigger drops, fewer stops, same volume)"
+min_driver_shift_h,4,h,"Our assumption (Swiss part-time early shifts rarely shorter than 4 h)",routed: a driver is paid at least this long even if the vehicle only drives one short tour; idle time is real cost
+hub_lat,47.3880147,deg,"Our assumption; geocoded with OSM Nominatim 2026-12-05 (building=office, Pfingstweidstrasse 31)","inner-city hub: Pfingstweidstrasse 31, 8005 Zürich (Escher Wyss, Kreis 5); not a CST decision"
+hub_lon,8.5163542,deg,"Our assumption; geocoded with OSM Nominatim 2026-12-05 (building=office, Pfingstweidstrasse 31)","inner-city hub: Pfingstweidstrasse 31, 8005 Zürich"
+hub_edge_lat,47.3913167,deg,"Our assumption; geocoded with OSM Nominatim 2026-12-05 (railway station Zürich Altstetten, Altstetterplatz 12)","city-edge hub: Gewerbehaus at Zürich Altstetten station; station point used (building not in OSM), team decision 2026-12-05"
+hub_edge_lon,8.4893332,deg,"Our assumption; geocoded with OSM Nominatim 2026-12-05 (railway station Zürich Altstetten, Altstetterplatz 12)","city-edge hub: Gewerbehaus at Zürich Altstetten station; station point used, team decision"
+switch_night_premium,1,0/1,"Model switch (routed mode only)","1 = full-cost driver night premium (night_premium_share on driver hours 23:00-06:00); 0 = sheet method, Citytrans offhours_surcharge_share on the full hourly rate before 07:00"
+night_premium_share,0.25,share of driver wage,"Public rule: Swiss Labour Act (ArG Art. 17b), 25% wage supplement for temporary night work","applied to driver hours between night_start_h and night_end_h, road and CST alike"
+night_start_h,23,clock h,"Public rule: Swiss Labour Act (ArG Art. 10), night work 23:00-06:00",start of the legal night
+night_end_h,6,clock h,"Public rule: Swiss Labour Act (ArG Art. 10), night work 23:00-06:00",end of the legal night
+solver_solution_limit,300,solutions,"Our assumption (solver setting; measured: van ~320 solutions in 25 s, gains flatten)","routed: search stops after this many solutions, so the same inputs always give the same routes"
+sensitivity_solution_limit,120,solutions,"Our assumption (solver setting)",routed: deterministic stop for each sensitivity rerun
+lm_bundling,1,0/1,"Model switch (routed mode)","1 = CST hub bundles all shippers into one routing; 0 = each of shippers_bundled shippers delivers its 1/N share of every customer with its own fleet"
+demand_factor,1,factor,"Our assumption (lever)","routed: scales every customer's daily demand (volume sensitivity); 1 = customer_categories.csv"
+wage_factor,1,factor,"Our assumption (lever)","routed: scales driver and hub-staff wages (driver share of the CST hourly rates = staff_cost_chf_h); CST handling rates per EUP are left unchanged"
+bundling_even_split,0,0/1,"Model switch (routed mode)","bundling off: 0 = address overlap (address_overlap_share of each shipper's addresses also served by the others; the rest by one shipper only), 1 = even split upper bound (every shipper serves every customer)"

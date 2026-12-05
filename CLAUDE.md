@@ -31,7 +31,7 @@ Prototype/
 ```
 **CST data has one home: `data/` at the repo root** (handbook, data pack, emission factors, pitch), read-only. Values taken from it go in `data/cst_parameters.csv`. Code finds these paths through `src/params.py` (`CST_DIR`, `CST_DATA_PACK`, `CST_FILE`); don't keep copies anywhere else. Zurich map data is in `map/` at the repo root.
 
-Parameter CSVs use the columns `name,value,unit,source,note`. A name may live in only one of the two files, and every row needs a source; `load_params()` rejects anything else. Python 3.9 (system), standard library only so far.
+Parameter CSVs use the columns `name,value,unit,source,note`. A name may live in only one of the two files, and every row needs a source; `load_params()` rejects anything else. Python 3.9 in the repo `.venv` (`pip install -r Prototype/requirements.txt`): numpy, scipy, OR-Tools; osmnx only for `tools/fetch_customers.py`.
 
 ## Hard rules (these apply to all code and outputs)
 - **Every figure is per pallet.** Report cost/time outputs as CHF/pallet and min/pallet.

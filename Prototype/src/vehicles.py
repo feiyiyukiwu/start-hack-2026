@@ -2,7 +2,8 @@
 are merged here, so the origin of every column stays visible.
 
     <repo>/data/cst_vehicles.csv           payload, CHF/km, CHF/h  (CST data pack, 6 trucks and vans)
-    Prototype/data/vehicle_assumptions.csv floor capacity, city speed, flags, and the whole e-cargo bike row
+    Prototype/data/vehicle_assumptions.csv floor capacity (EUP and roll containers), city speed, flags,
+                                           and whole rows for vehicles CST does not cover (e-cargo bike, e-truck 7.5 t)
 """
 from __future__ import annotations
 
@@ -23,8 +24,9 @@ class Vehicle:
     name: str
     payload_t: float
     variable_chf_km: float
-    fixed_chf_h: float  # includes the driver (CST); 0 for the bike, whose hourly cost is staff + bike cost
+    fixed_chf_h: float  # includes the driver (CST or assumed); 0 for the bike, whose hourly cost is staff + bike cost
     floor_eup: float
+    floor_roll_containers: float
     city_kmh: float
     diesel: bool
     congestion: bool
@@ -47,7 +49,7 @@ def load_vehicles(cst_file: Path = CST_VEHICLES_FILE,
         name = r["name"].strip()
         c = cst.get(name)
         # CST rate wins; a vehicle may not carry the same value in both files
-        for col in ("payload_t", "variable_chf_km"):
+        for col in ("payload_t", "variable_chf_km", "fixed_chf_h"):
             if c is not None and r[col].strip():
                 raise ValueError(f"{name!r}: {col} given both as CST data and as assumption")
         src = c if c is not None else r
@@ -57,8 +59,9 @@ def load_vehicles(cst_file: Path = CST_VEHICLES_FILE,
             name=name,
             payload_t=float(src["payload_t"]),
             variable_chf_km=float(src["variable_chf_km"]),
-            fixed_chf_h=float(c["fixed_chf_h"]) if c is not None else 0.0,
+            fixed_chf_h=float(c["fixed_chf_h"]) if c is not None else float(r["fixed_chf_h"].strip() or 0),
             floor_eup=float(r["floor_eup"]),
+            floor_roll_containers=float(r["floor_roll_containers"]),
             city_kmh=float(r["city_kmh"]),
             diesel=r["diesel"].strip() == "1",
             congestion=r["congestion"].strip() == "1",
