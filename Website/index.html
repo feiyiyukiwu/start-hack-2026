@@ -57,15 +57,30 @@
     <div class="map-wrap">
       <div id="map" aria-label="Map of the delivery area"></div>
       <div class="map-card" id="map-card"></div>
+      <div class="road-busy" id="road-busy" hidden>Searching the street network…</div>
       <div class="map-time">
         <button id="play" class="play" aria-label="Play the morning">▶</button>
         <input type="range" id="clock" min="180" max="720" step="1" value="240" aria-label="Clock time">
         <div class="clock" id="clock-label">04:00</div>
+        <div class="seg small" id="sim-speed" role="group" aria-label="Simulation speed" title="Simulated minutes per real second">
+          <button data-s="10">10</button><button data-s="40" class="on">40</button><button data-s="120">120</button><button data-s="400">400</button>
+        </div>
         <div class="clock-stats" id="clock-stats"></div>
       </div>
     </div>
     <div class="chips" id="cat-chips"></div>
     <p class="fine" id="map-note"></p>
+
+    <div class="card fleet" id="fleet">
+      <div class="card-eyebrow">Fleet · where is every vehicle</div>
+      <div class="fleet-summary" id="fleet-summary"></div>
+      <div class="fleet-bar">
+        <div class="seg small" id="fleet-filter" role="group" aria-label="Vehicle filter"><button data-f="active" class="on">On the road</button><button data-f="all">All vehicles</button></div>
+        <span class="fine">One vehicle = one driver shift; it can drive several tours. Click a row or a number on the map to see its whole day.</span>
+      </div>
+      <div class="fleet-sel" id="fleet-sel" hidden></div>
+      <div class="table-scroll fleet-table"><table id="fleet-table"></table></div>
+    </div>
   </section>
 
   <!-- 02 VARIABLES -->
@@ -83,6 +98,7 @@
     <div class="presets" id="presets"></div>
     <div class="errors" id="errors" hidden></div>
     <div class="scenario-row" id="scenario-row"></div>
+    <div class="topic-bar" id="topic-bar"></div>
     <div class="groups" id="groups"></div>
   </section>
 
@@ -182,12 +198,16 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="js/data/params.js"></script>
 <script src="js/data/geo.js"></script>
+<script src="js/data/roads.js"></script>
 <script src="js/content.js"></script>
 <script src="js/model.js"></script>
+<script src="js/roadnet.js"></script>
 <script src="js/routing.js"></script>
+<script src="js/sim.js"></script>
 <script src="js/charts.js"></script>
 <script src="js/map.js"></script>
 <script src="js/controls.js"></script>
+<script src="js/fleet.js"></script>
 <script src="js/results.js"></script>
 <script src="js/app.js"></script>
 </body>

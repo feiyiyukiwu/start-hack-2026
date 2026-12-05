@@ -7,18 +7,18 @@
 
   // mode: "both" | "routed" (only used when the last mile is routed on the map) | "formula" (sheet only)
   const GROUPS = [
-    { id: "key", title: "Key levers", open: true, items: [
-      { n: "main_haul_price_chf_eup", label: "Main-haul price M (funicular)", min: 0, max: 60, step: 0.5, key: true },
-      { n: "demand_factor", label: "Demand factor (district)", min: 0.25, max: 3, step: 0.05, mode: "routed", key: true },
-      { n: "drop_scale", label: "Delivery every n days (bigger drops)", min: 1, max: 10, step: 1, mode: "routed", key: true },
-      { n: "shippers_bundled", label: "Shippers bundled N", min: 1, max: 10, step: 1, key: true },
-      { n: "lm_bundling", label: "Bundle all shippers in one fleet", kind: "switch", mode: "routed", key: true },
-      { n: "wage_factor", label: "Wage factor (driver + staff)", min: 0.6, max: 1.6, step: 0.05, mode: "routed", key: true },
-      { n: "handling_cost_chf_per_step", label: "Handling cost per step", min: 0, max: 15, step: 0.05, key: true },
-      { n: "daily_volume_per_shipper", label: "Daily volume per shipper", min: 10, max: 1500, step: 10, mode: "formula", key: true },
-      { n: "drop_size_eup", label: "Pallets per stop (drop size)", min: 0.25, max: 15, step: 0.25, mode: "formula", key: true },
+    { id: "key", title: "Key levers", tag: "Key", open: true, items: [
+      { n: "main_haul_price_chf_eup", label: "Main-haul price M (funicular)", tag: "Funicular", min: 0, max: 60, step: 0.5, key: true },
+      { n: "demand_factor", label: "Demand factor (district)", tag: "Demand", min: 0.25, max: 3, step: 0.05, mode: "routed", key: true },
+      { n: "drop_scale", label: "Delivery every n days (bigger drops)", tag: "Demand", min: 1, max: 10, step: 1, mode: "routed", key: true },
+      { n: "shippers_bundled", label: "Shippers bundled N", tag: "Demand", min: 1, max: 10, step: 1, key: true },
+      { n: "lm_bundling", label: "Bundle all shippers in one fleet", tag: "Demand", kind: "switch", mode: "routed", key: true },
+      { n: "wage_factor", label: "Wage factor (driver + staff)", tag: "Costs", min: 0.6, max: 1.6, step: 0.05, mode: "routed", key: true },
+      { n: "handling_cost_chf_per_step", label: "Handling cost per step", tag: "Hubs", min: 0, max: 15, step: 0.05, key: true },
+      { n: "daily_volume_per_shipper", label: "Daily volume per shipper", tag: "Demand", min: 10, max: 1500, step: 10, mode: "formula", key: true },
+      { n: "drop_size_eup", label: "Pallets per stop (drop size)", tag: "Demand", min: 0.25, max: 15, step: 0.25, mode: "formula", key: true },
     ] },
-    { id: "demand", title: "Demand & bundling", items: [
+    { id: "demand", title: "Demand & bundling", tag: "Demand", items: [
       { n: "address_overlap_share", label: "Address overlap between shippers", min: 0, max: 1, step: 0.05 },
       { n: "bundling_even_split", label: "Unbundled: every shipper serves every customer", kind: "switch", mode: "routed" },
       { n: "road_bundle_shippers", label: "Direct trucks also bundle shippers", kind: "switch" },
@@ -26,7 +26,7 @@
       { n: "route_constant_k", label: "Route constant k", min: 0.3, max: 2, step: 0.01, mode: "formula" },
       { n: "stop_distance_override_km", label: "Stop distance override (0 = formula)", min: 0, max: 10, step: 0.1, mode: "formula" },
     ] },
-    { id: "cost", title: "Costs & wages", items: [
+    { id: "cost", title: "Costs & wages", tag: "Costs", items: [
       { n: "staff_cost_chf_h", label: "Staff cost", min: 15, max: 70, step: 0.5 },
       { n: "handling_cost_low_chf_per_step", label: "Handling cost, low case (reference)", min: 0, max: 15, step: 0.05, info: true },
       { n: "rent_consolidation_hub", label: "Rent consolidation hub", min: 0, max: 400, step: 5 },
@@ -41,7 +41,7 @@
       { n: "ebike_own_cost_chf_h", label: "E-cargo bike own cost", min: 0, max: 15, step: 0.5 },
       { n: "service_surcharge_chf_per_shipment", label: "Road service surcharge per shipment", min: 0, max: 50, step: 0.5 },
     ] },
-    { id: "hub", title: "Hubs & handling", items: [
+    { id: "hub", title: "Hubs & handling", tag: "Hubs", items: [
       { n: "handling_steps_road", label: "Handling steps, road chain", min: 0, max: 4, step: 1 },
       { n: "handling_steps_cst_consolidation", label: "Handling steps, CST consolidation", min: 0, max: 4, step: 1 },
       { n: "unload_container_factor", label: "Container unloading (handling steps)", min: 0, max: 3, step: 0.1 },
@@ -59,7 +59,7 @@
       { n: "cooling_at_consolidation_hub", label: "Cooling at consolidation hub", kind: "switch" },
       { n: "cooling_at_distribution_hub", label: "Cooling at urban hub", kind: "switch" },
     ] },
-    { id: "tours", title: "Tours & timing", items: [
+    { id: "tours", title: "Tours & timing", tag: "Tours", items: [
       { n: "lm_start_h", label: "Last-mile start (clock)", min: 0, max: 12, step: 0.25, clock: true },
       { n: "road_tour_start_h", label: "Direct truck start (clock)", min: 0, max: 12, step: 0.25, clock: true },
       { n: "max_shift_h", label: "Max shift (ARV 1)", min: 4, max: 13, step: 0.5 },
@@ -73,12 +73,11 @@
       { n: "loading_per_eup_min", label: "Loading per pallet", min: 0, max: 10, step: 0.5 },
       { n: "unload_min_per_1000kg", label: "Unloading per 1000 kg", min: 0, max: 20, step: 0.5 },
       { n: "capacity_rounding_step_eup", label: "Capacity step (roll container)", min: 0.25, max: 1, step: 0.25 },
-      { n: "routing_detour_factor", label: "Road detour factor (map routing)", min: 1, max: 2, step: 0.05, mode: "routed" },
       { n: "road_main_distance_km", label: "Direct truck main distance", min: 5, max: 200, step: 5 },
       { n: "road_access_speed_kmh", label: "Direct truck access speed", min: 20, max: 100, step: 5 },
       { n: "road_edge_to_centre_km", label: "City edge → centre", min: 0, max: 20, step: 0.5 },
     ] },
-    { id: "rules", title: "Surcharges & Swiss rules", items: [
+    { id: "rules", title: "Surcharges & Swiss rules", tag: "Rules", items: [
       { n: "switch_congestion", label: "Apply congestion surcharge", kind: "switch" },
       { n: "congestion_surcharge", label: "Congestion surcharge", min: 0, max: 0.5, step: 0.005, pct: true },
       { n: "switch_fuel", label: "Apply diesel fuel surcharge", kind: "switch" },
@@ -94,13 +93,27 @@
       { n: "night_start_h", label: "Legal night starts (clock)", min: 20, max: 24, step: 0.5, clock: true, mode: "routed" },
       { n: "night_end_h", label: "Legal night ends (clock)", min: 4, max: 8, step: 0.5, clock: true, mode: "routed" },
     ] },
-    { id: "cst", title: "Funicular system", items: [
+    { id: "streets", title: "Streets & driving speed", tag: "Streets", items: [
+      { n: "routing_use_roads", label: "Drive on the real street network (off = straight line × detour)", kind: "switch", mode: "routed", key: true },
+      { n: "urban_speed_factor", label: "Urban traffic factor (all road speeds ×)", min: 0.3, max: 1.2, step: 0.05, mode: "routed", key: true },
+      { n: "speed_kmh_motorway", label: "Free-flow speed, motorway", min: 20, max: 120, step: 5, mode: "routed" },
+      { n: "speed_kmh_trunk", label: "Free-flow speed, trunk road", min: 20, max: 100, step: 5, mode: "routed" },
+      { n: "speed_kmh_primary", label: "Free-flow speed, primary road", min: 10, max: 80, step: 5, mode: "routed" },
+      { n: "speed_kmh_secondary", label: "Free-flow speed, secondary road", min: 10, max: 80, step: 5, mode: "routed" },
+      { n: "speed_kmh_tertiary", label: "Free-flow speed, tertiary road", min: 10, max: 80, step: 5, mode: "routed" },
+      { n: "speed_kmh_unclassified", label: "Free-flow speed, minor road", min: 10, max: 60, step: 5, mode: "routed" },
+      { n: "speed_kmh_residential", label: "Free-flow speed, residential street", min: 5, max: 50, step: 5, mode: "routed" },
+      { n: "speed_kmh_living_street", label: "Free-flow speed, living street", min: 5, max: 30, step: 1, mode: "routed" },
+      { n: "speed_kmh_service", label: "Free-flow speed, service road", min: 5, max: 30, step: 1, mode: "routed" },
+      { n: "routing_detour_factor", label: "Road detour factor (only without street network)", min: 1, max: 2, step: 0.05, mode: "routed" },
+    ] },
+    { id: "cst", title: "Funicular system", tag: "Funicular", items: [
       { n: "funicular_distance_km", label: "Funicular distance", min: 5, max: 200, step: 5 },
       { n: "funicular_speed_kmh", label: "Funicular speed", min: 5, max: 80, step: 1 },
       { n: "funicular_capacity_containers_day", label: "Funicular capacity", min: 0, max: 200000, step: 1000 },
       { n: "operating_days_per_year", label: "Operating days per year", min: 200, max: 365, step: 1 },
     ] },
-    { id: "co2", title: "Emissions (kg CO2-eq)", items: [
+    { id: "co2", title: "Emissions (kg CO2-eq)", tag: "Emissions", items: [
       { n: "co2_electricity_kg_kwh", label: "Electricity factor (ewz mix)", min: 0, max: 0.6, step: 0.001 },
       { n: "co2_diesel_kg_per_l", label: "Diesel, well-to-wheel per litre", min: 0, max: 4, step: 0.01 },
       { n: "co2_van_diesel_kg_km", label: "Diesel van per km (mobitool)", min: 0, max: 1, step: 0.01 },
@@ -109,7 +122,7 @@
       { n: "production_co2_kg_km_van_electric", label: "E-van production per km", min: 0, max: 0.5, step: 0.01 },
       { n: "funicular_kwh_per_eup_km", label: "Funicular energy per pallet-km", min: 0, max: 0.2, step: 0.005 },
     ] },
-    { id: "mix", title: "Product mix (sheet formula)", items: [
+    { id: "mix", title: "Product mix (sheet formula)", tag: "Mix", items: [
       { n: "share_groceries_ambient", label: "Share groceries ambient", min: 0, max: 1, step: 0.05, mode: "formula", pct: true },
       { n: "share_groceries_chilled", label: "Share groceries chilled", min: 0, max: 1, step: 0.05, mode: "formula", pct: true },
       { n: "share_gastronomy", label: "Share gastronomy", min: 0, max: 1, step: 0.05, mode: "formula", pct: true },

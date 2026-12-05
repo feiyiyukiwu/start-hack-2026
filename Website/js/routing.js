@@ -8,7 +8,9 @@
  *   3. per delivery window: angular sweep around the hub, fill a tour while capacity and every
  *      stop's window still hold; stop order by nearest neighbour + 2-opt
  *   4. chain tours into driver shifts (schedule_shifts, same rules as the prototype)
- * Distances: straight line x routing_detour_factor (ASSUMPTION); speed: the vehicle's city km/h.
+ * Distances and drive times: the fastest street route on the OSM road graph (js/roadnet.js: one-way streets, speed
+ * limits, vehicle top speed, urban_speed_factor). Fallback when roads are off or a pair is unreachable: straight
+ * line x routing_detour_factor at the vehicle's city km/h (ASSUMPTIONs).
  */
 (function () {
   "use strict";
@@ -95,12 +97,12 @@
     "driver_h", "pre_deadline_vehicle_h", "driver_night_h", "unserved_stops", "unserved_eup", "split_stops"];
 
   /** Route one fleet over `stops` from `hub`. All times in minutes after midnight. */
-  function routeFleet(P, vehicle, stops, hub, capUnits, step) {
+  function routeFleet(P, vehicle, stops, hub, capUnits, step, road) {
     const warnings = [];
     const detour = P.routing_detour_factor > 0 ? P.routing_detour_factor : 1;
     const kmh = vehicle.city_kmh;
     // nodes: index 0 = hub, then (split) deliveries
-    const nodes = [{ lat: hub[0], lon: hub[1], eup: 0, units: 0, ws: 0, we: 24, hub: true }];
+    const nodes = [{ lat: hub[0], lon: hub[1], eup: 0, units: 0, ws: 0, we: 24, hub: true, pidx: road ? road.hubIdx : -1 }];
     let nSplit = 0;
     for (const s of stops) {
       const u = Math.max(1, Math.ceil(s.eup / step - EPS));
@@ -108,18 +110,33 @@
       if (parts > 1) nSplit++;
       for (let k = 0; k < parts; k++) {
         const part = Math.min(capUnits, u - k * capUnits);
-        nodes.push(Object.assign({}, s, { eup: s.eup * part / u, units: part }));
+        nodes.push(Object.assign({}, s, { eup: s.eup * part / u, units: part, pidx: road ? 2 + s.cust : -1 }));
       }
     }
     const n = nodes.length;
     const pos = nodes.map((x) => [x.lat, x.lon]);
-    const D = new Float64Array(n * n);
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-      const d = havKm(pos[i], pos[j]) * detour;
-      D[i * n + j] = d; D[j * n + i] = d;
+    // D: kilometres, TM: drive minutes. On the road network both come from the fastest street route
+    // (one-way streets make them asymmetric); otherwise straight line x detour factor at the vehicle's city speed.
+    const D = new Float64Array(n * n), TM = new Float64Array(n * n);
+    let straightPairs = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const o = i * n + j;
+      if (road) {
+        const sec = road.mat.T[nodes[i].pidx * road.mat.n + nodes[j].pidx];
+        if (isFinite(sec)) {
+          D[o] = road.mat.M[nodes[i].pidx * road.mat.n + nodes[j].pidx] / 1000;
+          TM[o] = sec / road.urban / 60;
+          continue;
+        }
+        straightPairs++;
+      }
+      D[o] = havKm(pos[i], pos[j]) * detour;
+      TM[o] = D[o] / kmh * 60;
     }
+    if (straightPairs) warnings.push(`${straightPairs} stop pairs have no street route for ${vehicle.name} (one-way streets or an HGV ban): straight line x detour factor used for them`);
     const dist = (i, j) => D[i * n + j];
-    const tmin = (i, j) => D[i * n + j] / kmh * 60;
+    const tmin = (i, j) => TM[i * n + j];
     const service = nodes.map((x) => (x.hub ? 0 : P.stop_service_fixed_min + x.eup * P.stop_service_min_per_eup));
     const win = nodes.map((x) => [x.ws * 60, x.we * 60]);
 
@@ -157,26 +174,30 @@
       for (let i = 1; i < seq.length; i++) s += dist(seq[i - 1], seq[i]);
       return s;
     }
+    function driveTime(seq) {
+      let s = tmin(0, seq[0]) + tmin(seq[seq.length - 1], 0);
+      for (let i = 1; i < seq.length; i++) s += tmin(seq[i - 1], seq[i]);
+      return s;
+    }
     function orderTour(set) {
-      // nearest neighbour from the hub, then 2-opt on distance
-      const left = new Set(set), seq = [];
+      // nearest neighbour from the hub, then 2-opt on drive time. One-way streets make the legs asymmetric,
+      // so every reversal is judged on the full tour time, not on the two changed legs.
+      const left = new Set(set);
+      let seq = [];
       let cur = 0;
       while (left.size) {
         let best = -1, bd = Infinity;
-        for (const j of left) { const d = dist(cur, j); if (d < bd) { bd = d; best = j; } }
+        for (const j of left) { const d = tmin(cur, j); if (d < bd) { bd = d; best = j; } }
         seq.push(best); left.delete(best); cur = best;
       }
-      let improved = true, guard = 0;
+      let now = driveTime(seq), improved = true, guard = 0;
       while (improved && guard++ < 50) {
         improved = false;
         for (let i = 0; i < seq.length - 1; i++) {
           for (let k = i + 1; k < seq.length; k++) {
-            const a = i === 0 ? 0 : seq[i - 1], b = seq[i], c = seq[k], d = k === seq.length - 1 ? 0 : seq[k + 1];
-            if (dist(a, c) + dist(b, d) < dist(a, b) + dist(c, d) - 1e-9) {
-              const rev = seq.slice(i, k + 1).reverse();
-              seq.splice(i, rev.length, ...rev);
-              improved = true;
-            }
+            const cand = seq.slice(0, i).concat(seq.slice(i, k + 1).reverse(), seq.slice(k + 1));
+            const t = driveTime(cand);
+            if (t < now - 1e-9) { seq = cand; now = t; improved = true; }
           }
         }
       }
@@ -254,6 +275,10 @@
       const sim = simulate(t.seq, dep) || simulate(t.seq, departEarliest);
       Object.assign(t, { depart: dep, arr: sim.arr, ret: sim.ret, wait: sim.wait, drive: sim.drive, km: sim.km });
       t.svc = t.seq.map((i2) => service[i2]);
+      // drive minutes of every leg: hub -> stop 1 -> ... -> last stop -> hub (the simulation moves vehicles by these)
+      t.legMin = [tmin(0, t.seq[0])];
+      for (let k = 1; k < t.seq.length; k++) t.legMin.push(tmin(t.seq[k - 1], t.seq[k]));
+      t.legMin.push(tmin(t.seq[t.seq.length - 1], 0));
       t.serviceMin = t.svc.reduce((s, x) => s + x, 0);
       if (best) { best.tours.push(i); best.end = t.ret; t.shift = shifts.indexOf(best); }
       else { shifts.push({ tours: [i], start: dep - t.loadMin, end: t.ret }); t.shift = shifts.length - 1; }
@@ -315,9 +340,16 @@
     if (!(P.shippers_bundled >= 1 && Number.isInteger(P.shippers_bundled))) problems.push("shippers_bundled must be a whole number >= 1");
     if (!(P.address_overlap_share >= 0 && P.address_overlap_share <= 1)) problems.push("address_overlap_share must be between 0 and 1");
     if (!(vehicle.city_kmh > 0)) problems.push(vehicle.name + ": city speed must be > 0");
+    if (typeof P.urban_speed_factor === "number" && !(P.urban_speed_factor > 0 && P.urban_speed_factor <= 2)) problems.push("urban_speed_factor must be in (0, 2]");
+    if (P.routing_use_roads === 1) {
+      for (const k of Object.keys(P)) if (k.startsWith("speed_kmh_") && !(P[k] > 0 && P[k] <= 200)) problems.push(k + " must be a speed in (0, 200] km/h");
+    }
     if (problems.length) return { ok: false, errors: problems };
 
     const hub = opts.hubLatLon || (opts.hub === "edge" ? [P.hub_edge_lat, P.hub_edge_lon] : [P.hub_lat, P.hub_lon]);
+    // street network: points 0 and 1 of the matrix are the two urban hubs, customer c is point 2 + c
+    const road = opts.roads && !opts.hubLatLon
+      ? { mat: opts.roads, hubIdx: opts.hub === "edge" ? 1 : 0, urban: P.urban_speed_factor > 0 ? P.urban_speed_factor : 1 } : null;
     const step = P.capacity_rounding_step_eup;
     const [avgW, chilled] = demandMix(customers, categories);
     if (!(avgW > 0)) return { ok: false, errors: ["no customer has demand > 0"] };
@@ -340,15 +372,15 @@
     const even = P.bundling_even_split === 1;
     let fleets;
     if (bundled) {
-      fleets = [routeFleet(P, vehicle, stops, hub, cap, step)];
+      fleets = [routeFleet(P, vehicle, stops, hub, cap, step, road)];
     } else if (even) {
-      const one = routeFleet(P, vehicle, stops.map((s) => Object.assign({}, s, { eup: s.eup / nShip })), hub, cap, step);
+      const one = routeFleet(P, vehicle, stops.map((s) => Object.assign({}, s, { eup: s.eup / nShip })), hub, cap, step, road);
       for (const f of ADDITIVE) one.totals[f] *= nShip;
       one.scaled = nShip;
       fleets = [one];
     } else {
       fleets = assignShippers(stops, nShip, P.address_overlap_share).filter((l) => l.length)
-        .map((l) => routeFleet(P, vehicle, l, hub, cap, step));
+        .map((l) => routeFleet(P, vehicle, l, hub, cap, step, road));
     }
     const totals = Object.assign({}, fleets[0].totals);
     if (fleets.length > 1) {
@@ -358,7 +390,7 @@
     }
     Object.assign(totals, { volume_eup: volume, avg_weight_kg: avgW, chilled_share: chilled, window_mix: windowMix, customer_stops: stops.length });
     const warnings = [...new Set(fleets.flatMap((f) => f.warnings))];
-    return { ok: true, totals, fleets, fleetCount: bundled ? 1 : nShip, hub, warnings, vehicle };
+    return { ok: true, totals, fleets, fleetCount: bundled ? 1 : nShip, hub, warnings, vehicle, road };
   }
 
   /** District inputs for the sheet formulas (port of main.Routed.district_overrides). */
