@@ -93,6 +93,16 @@ class Result:
     # inputs the routing step needs
     lm_capacity_eup: float = 0.0
     avg_weight_kg: float = 0.0
+    # last mile per pallet, for the formula-vs-routed comparison
+    lm_km_per_pallet: float = 0.0
+    lm_vehicle_min_per_pallet: float = 0.0
+    lastmile_mode: str = "formula"
+
+
+def average_weight_kg(P: Mapping[str, float]) -> float:
+    """Average weight of one EUP from the product mix (shares x weights)."""
+    return sum(P[f"share_{k}"] * P[f"weight_kg_{k}"]
+               for k in ("groceries_ambient", "groceries_chilled", "gastronomy", "electronics"))
 
 
 def _floor_to(x: float, step: float) -> float:
@@ -148,11 +158,16 @@ def _check_inputs(P: Mapping[str, float], vehicles: Mapping[str, Vehicle], sc: S
 
 
 def evaluate(params: Mapping[str, float], vehicles: Mapping[str, Vehicle],
-             scenario: Scenario = Scenario(), overrides: Optional[Mapping[str, float]] = None) -> Result:
+             scenario: Scenario = Scenario(), overrides: Optional[Mapping[str, float]] = None,
+             lastmile=None) -> Result:
     """Cost per EUP for the road benchmark and the CST chain.
 
     `params` maps parameter name to value (see REQUIRED_PARAMS). `overrides`
     replaces single values for one run, like the sheet's sensitivity columns.
+
+    `lastmile` (a lastmile.RoutedTotals) switches the last mile from the sheet's
+    density formula to routed tours: km, vehicle hours, driver hours, tours,
+    vehicles and lead time then come from the routing. None = formula (sheet).
     """
     P = dict(params)
     P.update(overrides or {})
@@ -263,6 +278,38 @@ def evaluate(params: Mapping[str, float], vehicles: Mapping[str, Vehicle],
     tour_cost_lm = base_lm * (1 + pct_lm) + off_lm + chilled_lm
     last_mile = tour_cost_lm / eup_lm
     hub_fixed_ops = (g("hub_supervision_h_per_day") * staff + g("hub_fixed_equipment_chf_y") / days) / total_eup
+    lm_lines = {"Last-mile tour": last_mile}
+    lm_km_pp, lm_min_pp = km_lm / eup_lm, h_lm * 60 / eup_lm
+    stops_lm_day = stops_cst
+    if lastmile is not None:
+        R = lastmile
+        if R.pallets <= 0:
+            raise InputError("routed last mile delivered no pallets")
+        # CST hourly rates include the driver: split them, never add wages on top.
+        driver_rate = staff
+        vehicle_rate = g("ebike_own_cost_chf_h") if is_bike else lv.fixed_chf_h - driver_rate
+        if vehicle_rate < 0:
+            warnings.append(f"{lv.name}: hourly rate below the driver rate; vehicle time set to 0")
+            vehicle_rate = 0.0
+        km_cost = R.km * lv.variable_chf_km
+        veh_cost = R.vehicle_h * vehicle_rate
+        drv_cost = R.driver_h * driver_rate
+        base = km_cost + veh_cost + drv_cost
+        off = g("switch_offhours") * g("offhours_surcharge_share") * lm_chf_h * R.pre_deadline_vehicle_h
+        surcharges = base * pct_lm + off + g("switch_chilled") * g("chilled_vehicle_surcharge") * chilled * base
+        lm_lines = {
+            "Last-mile vehicle km": km_cost / R.pallets,
+            "Last-mile vehicle time": veh_cost / R.pallets,
+            "Last-mile driver": drv_cost / R.pallets,
+            "Last-mile surcharges": surcharges / R.pallets,
+        }
+        last_mile = sum(lm_lines.values())
+        tours_lm, veh_lm, stops_lm_day = R.tours, R.vehicles, R.stops
+        eup_lm = R.pallets_per_tour
+        lm_km_pp, lm_min_pp = R.km_per_pallet, R.vehicle_min_per_pallet
+        q_lm = R.capacity_eup
+        if R.unserved_stops:
+            warnings.append(f"routed: {R.unserved_stops} deliveries ({R.unserved_eup:g} EUP) not served")
     charging = (1 if lv.electric else 0) * veh_lm * g("charging_chf_per_vehicle_y") / (total_eup * days)
 
     cst_excl_m = (cst_a_handling + cons_space + cst_unload + cst_load_lm + hub_space + hub_cooling
@@ -283,13 +330,19 @@ def evaluate(params: Mapping[str, float], vehicles: Mapping[str, Vehicle],
                                                 + n_lm * fixed_stop_h + eup_lm * unload_h_per_eup))
     cst_last = lm_start + load_h(eup_lm) + hub_km / lv.city_kmh + (n_lm - 1) * dstop_cst / lv.city_kmh \
         + n_lm * fixed_stop_h + eup_lm * unload_h_per_eup
+    if lastmile is not None:  # time from the routed schedule (load at hub -> delivery)
+        cst_lead = (g("handling_min_per_step") / 60 + g("induction_min") / 60 + funicular_h
+                    + g("container_transfer_min") / 60 + g("dwell_min") / 60 + lastmile.mean_lead_h)
+        cst_last = lastmile.last_delivery_h
     checks = {
         "road tour fits one shift": "OK" if h_road <= g("max_shift_h") else "Tour longer than shift",
         "road start vs HGV night ban": ("Violates 22:00-05:00 ban"
                                         if rv.hgv and g("road_tour_start_h") < g("hgv_night_ban_end_h") else "OK"),
         "last-mile vehicle vs night ban": ("HGV start moved to 05:00"
                                            if lv.hgv and g("lm_start_h") < g("hgv_night_ban_end_h") else "OK"),
-        "CST meets pre-07:00 window": "OK" if cst_last <= deadline else "Misses 07:00",
+        "CST meets pre-07:00 window": (("OK" if cst_last <= deadline else "Misses 07:00") if lastmile is None else
+                                       ("OK, every stop in its own window" if not lastmile.unserved_stops
+                                        else f"{lastmile.unserved_stops} stops miss their window")),
         "road meets pre-07:00 window": "OK" if road_last <= deadline else "Misses 07:00",
         "funicular capacity": ("OK" if total_eup / g("eup_per_container") <= g("funicular_capacity_containers_day")
                                else "Exceeds system capacity"),
@@ -314,10 +367,10 @@ def evaluate(params: Mapping[str, float], vehicles: Mapping[str, Vehicle],
             "Distribution hub space": hub_space,
             "Distribution hub cooling": hub_cooling,
             "Distribution hub fixed operations": hub_fixed_ops,
-            "Last-mile tour": last_mile,
+            **lm_lines,
             "Charging infrastructure": charging,
         },
-        total_eup_per_day=total_eup, stops_per_day_cst=stops_cst,
+        total_eup_per_day=total_eup, stops_per_day_cst=stops_lm_day,
         road_tours_per_day=tours_road, lm_tours_per_day=tours_lm,
         road_vehicles=veh_road, lm_vehicles=veh_lm,
         road_utilisation=eup_road / q_road, lm_utilisation=eup_lm / q_lm,
@@ -328,4 +381,6 @@ def evaluate(params: Mapping[str, float], vehicles: Mapping[str, Vehicle],
         annual_saving=(road_cost - cst_cost) * total_eup * days,
         checks=checks, warnings=warnings,
         lm_capacity_eup=q_lm, avg_weight_kg=avg_weight,
+        lm_km_per_pallet=lm_km_pp, lm_vehicle_min_per_pallet=lm_min_pp,
+        lastmile_mode="formula" if lastmile is None else "routed",
     )

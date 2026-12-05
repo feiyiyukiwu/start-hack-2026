@@ -11,7 +11,7 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy.sparse import csr_matrix
@@ -69,7 +69,10 @@ class RoadNet:
         rows = np.fromiter((k[0] for k in edges), dtype=np.int64, count=len(edges))
         cols = np.fromiter((k[1] for k in edges), dtype=np.int64, count=len(edges))
         times = np.fromiter((v[1] for v in edges.values()), dtype=float, count=len(edges))
+        lengths = np.fromiter((v[0] for v in edges.values()), dtype=float, count=len(edges))
         self.time = csr_matrix((times, (rows, cols)), shape=(n, n))
+        self.length = csr_matrix((lengths, (rows, cols)), shape=(n, n))
+        self._time_rev = None
         self._lat0 = float(lat.mean())
         self._lon0 = float(lon.mean())
         self._tree = cKDTree(self._xy(lat, lon))
@@ -88,7 +91,9 @@ class RoadNet:
         return np.column_stack([x, y])
 
     @classmethod
-    def from_osm_json(cls, path: Path, speeds: Dict[str, float], urban_factor: float) -> "RoadNet":
+    def from_osm_json(cls, path: Path, speeds: Dict[str, float], urban_factor: float,
+                      bbox: Optional[Tuple[float, float, float, float]] = None) -> "RoadNet":
+        """`bbox` = (lat_min, lat_max, lon_min, lon_max): keep only ways touching this box (faster)."""
         if urban_factor <= 0:
             raise ValueError("urban_factor must be > 0")
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -117,6 +122,8 @@ class RoadNet:
             speed = _speed_kmh(tags, speeds)
             geom = el.get("geometry", [])
             if not speed or len(geom) < 2:
+                continue
+            if bbox and not any(bbox[0] <= q["lat"] <= bbox[1] and bbox[2] <= q["lon"] <= bbox[3] for q in geom):
                 continue
             ms = speed * urban_factor / 3.6
             direction = _oneway(tags)
@@ -153,29 +160,81 @@ class RoadNet:
         d, i = self._tree.query(self._xy([lat], [lon])[0])
         return int(i), float(d)
 
+    def _trees(self, sources: Sequence[int], reverse: bool):
+        """Shortest-time trees from (or, reverse=True, towards) each source node.
+
+        Returns (time_s, length_m): arrays sources x nodes. Lengths follow the
+        fastest path; they are summed along the tree by pointer jumping, which
+        is vectorised and much faster than walking every path in Python.
+        """
+        if reverse and self._time_rev is None:
+            self._time_rev = self.time.T.tocsr()
+        graph = self._time_rev if reverse else self.time
+        n = self.n_nodes
+        idx = np.arange(n)
+        out_t = np.empty((len(sources), n))
+        out_l = np.empty((len(sources), n))
+        for c0 in range(0, len(sources), 64):
+            chunk = list(sources[c0:c0 + 64])
+            dist, pred = dijkstra(graph, directed=True, indices=chunk, return_predecessors=True)
+            for r, src in enumerate(chunk):
+                anc = pred[r].astype(np.int64)
+                anc[anc < 0] = src  # source itself and unreachable nodes
+                anc[src] = src
+                # edge from the tree parent to the node (forward) or node to parent (reverse)
+                el = (np.asarray(self.length[idx, anc] if reverse else self.length[anc, idx]).ravel())
+                el[anc == idx] = 0.0
+                acc = el.copy()
+                while True:
+                    nxt = anc[anc]
+                    if np.array_equal(nxt, anc):
+                        break
+                    acc = acc + acc[anc]
+                    anc = nxt
+                out_t[c0 + r] = dist[r]
+                out_l[c0 + r] = acc
+        return out_t, out_l
+
+    def snap_all(self, points: Sequence[Tuple[float, float]]):
+        return [self.snap(lat, lon) for lat, lon in points]
+
     def matrices(self, points: Sequence[Tuple[float, float]]):
         """Drive time (min) and road distance (km) between all (lat, lon) points.
 
         Returns (time_min, dist_km, snap_m) where snap_m is how far each point
         was moved onto the road network.
         """
-        snapped = [self.snap(lat, lon) for lat, lon in points]
+        t, d, snap_m = self.matrices_np(points)
+        return t.tolist(), d.tolist(), snap_m
+
+    def matrices_np(self, points: Sequence[Tuple[float, float]]):
+        """Like `matrices`, as numpy arrays."""
+        snapped = self.snap_all(points)
         nodes = [s[0] for s in snapped]
-        n = len(nodes)
-        time_min = [[0.0] * n for _ in range(n)]
-        dist_km = [[0.0] * n for _ in range(n)]
-        for i, src in enumerate(nodes):
-            dist_s, pred = dijkstra(self.time, directed=True, indices=src, return_predecessors=True)
-            for j, dst in enumerate(nodes):
-                if i == j or src == dst:
-                    continue
-                if not np.isfinite(dist_s[dst]):
-                    raise ValueError(f"point {j} is not reachable from point {i}")
-                length, cur = 0.0, dst
-                while cur != src:
-                    p = int(pred[cur])
-                    length += self.edge_len[(p, cur)]
-                    cur = p
-                time_min[i][j] = float(dist_s[dst]) / 60.0
-                dist_km[i][j] = length / 1000.0
-        return time_min, dist_km, [s[1] for s in snapped]
+        t_s, l_m = self._trees(nodes, reverse=False)
+        t = t_s[:, nodes] / 60.0
+        d = l_m[:, nodes] / 1000.0
+        if not np.all(np.isfinite(t)):
+            i, j = map(int, np.argwhere(~np.isfinite(t))[0])
+            raise ValueError(f"point {j} is not reachable from point {i}")
+        same = np.equal.outer(nodes, nodes)
+        t[same] = 0.0
+        d[same] = 0.0
+        return t, d, [s[1] for s in snapped]
+
+    def to_and_from(self, point: Tuple[float, float], others: Sequence[Tuple[float, float]]):
+        """Times (min) and distances (km) from `point` to each of `others` and back.
+
+        Returns (t_out, d_out, t_back, d_back, snap_m_of_point). Used to move the hub
+        without recomputing the customer-to-customer matrix.
+        """
+        src, snap_m = self.snap(*point)
+        nodes = [s[0] for s in self.snap_all(others)]
+        tf, lf = self._trees([src], reverse=False)
+        tb, lb = self._trees([src], reverse=True)
+        res = [tf[0, nodes] / 60.0, lf[0, nodes] / 1000.0, tb[0, nodes] / 60.0, lb[0, nodes] / 1000.0]
+        if not all(np.all(np.isfinite(a)) for a in res[::2]):
+            raise ValueError("hub is not connected to every customer on the road network")
+        for a in res:
+            a[np.array(nodes) == src] = 0.0
+        return (*res, snap_m)

@@ -1,0 +1,6 @@
+# Model and routing (needed by main.py)
+numpy==2.0.2
+scipy==1.13.1
+ortools==9.15.6755
+# Only for tools/fetch_customers.py (rebuilding the OSM customer cache)
+osmnx==2.0.7
