@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CST Last Mile Zurich · cost per pallet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- sticky live headline -->
+<header class="topbar" id="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="brand-text">cargo sous terrain <em>· last mile Zurich</em></span>
+  </div>
+  <div class="live" id="live">
+    <div class="live-item road"><span>Direct truck</span><b id="live-road">–</b></div>
+    <div class="live-item cst"><span>CST chain</span><b id="live-cst">–</b></div>
+    <div class="live-item"><span>Max main haul</span><b id="live-mmax">–</b></div>
+    <div class="verdict" id="live-verdict">–</div>
+  </div>
+  <nav class="jump">
+    <a href="#network">Map</a><a href="#levers">Variables</a><a href="#results">Results</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="eyebrow">START Hack 2026 · Cargo sous terrain challenge</div>
+    <h1>The last mile from the CST hub, <span class="accent">per pallet.</span></h1>
+    <p class="lead">Consolidation hub → freight funicular → urban hub → customer, compared with a direct truck from the
+      same consolidation hub. 747 real gastronomy and retail customers in Zurich Kreis 4 and 5. Change any variable and
+      the model recalculates instantly.</p>
+    <div class="hero-kpis" id="hero-kpis"></div>
+    <div class="legend-origin">
+      <span class="badge cst">CST</span> value from the CST data pack / handbook
+      <span class="badge asm">ASSUMPTION</span> our own assumption, with its source
+    </div>
+  </section>
+
+  <!-- 01 MAP -->
+  <section id="network" class="section">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow">01 — Network</div>
+        <h2>One morning in Kreis 4 &amp; 5</h2>
+      </div>
+      <div class="seg" id="hub-switch" role="group" aria-label="Urban hub site">
+        <button data-hub="Inner city" class="on">Inner-city hub</button>
+        <button data-hub="City edge">City-edge hub</button>
+      </div>
+    </div>
+    <div class="map-wrap">
+      <div id="map" aria-label="Map of the delivery area"></div>
+      <div class="map-card" id="map-card"></div>
+      <div class="map-time">
+        <button id="play" class="play" aria-label="Play the morning">▶</button>
+        <input type="range" id="clock" min="180" max="720" step="1" value="240" aria-label="Clock time">
+        <div class="clock" id="clock-label">04:00</div>
+        <div class="clock-stats" id="clock-stats"></div>
+      </div>
+    </div>
+    <div class="chips" id="cat-chips"></div>
+    <p class="fine" id="map-note"></p>
+  </section>
+
+  <!-- 02 VARIABLES -->
+  <section id="levers" class="section">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow">02 — Levers</div>
+        <h2>Every variable, live</h2>
+      </div>
+      <div class="head-tools">
+        <input type="search" id="var-search" placeholder="Search variables…" aria-label="Search variables">
+        <button class="btn ghost" id="reset-all">Reset all</button>
+      </div>
+    </div>
+    <div class="presets" id="presets"></div>
+    <div class="errors" id="errors" hidden></div>
+    <div class="scenario-row" id="scenario-row"></div>
+    <div class="groups" id="groups"></div>
+  </section>
+
+  <!-- 03 RESULTS -->
+  <section id="results" class="section">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow">03 — Results</div>
+        <h2>Cost and time per pallet</h2>
+      </div>
+      <div class="mode-note" id="mode-note"></div>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-eyebrow">TCO breakdown · CHF per pallet</div>
+        <div id="breakdown"></div>
+      </div>
+      <div class="card">
+        <div class="card-eyebrow">Where the time goes · minutes per pallet</div>
+        <div id="chain-time"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-eyebrow">Break-even · maximum main-haul price M<sub>max</sub> (sheet formula sweep)</div>
+      <p class="fine">Above the dashed line (your M) the CST chain beats the direct truck. Each chart moves one lever and keeps the rest of your settings.</p>
+      <div class="charts" id="sweeps"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-eyebrow">Hub position · edge vs centre</div>
+        <div id="cmp-hub"></div>
+      </div>
+      <div class="card">
+        <div class="card-eyebrow">Bundling of shippers</div>
+        <div id="cmp-bundle"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-eyebrow">Operational concept · one typical day</div>
+      <div id="ops"></div>
+      <div id="gantt"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-eyebrow">Swiss rules &amp; feasibility checks</div>
+        <div id="checks"></div>
+      </div>
+      <div class="card">
+        <div class="card-eyebrow">Warnings &amp; notes</div>
+        <div id="warnings"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-eyebrow">Revenue · willingness to pay (CHF per pallet, team estimates)</div>
+      <div id="wtp"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-eyebrow">Minimum viable pilot</div>
+      <div id="pilot"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-eyebrow">All inputs · CST data and assumptions kept apart</div>
+      <div class="table-tools">
+        <input type="search" id="inputs-search" placeholder="Filter…" aria-label="Filter inputs">
+        <div class="seg small" id="inputs-origin">
+          <button data-o="" class="on">All</button><button data-o="CST">CST</button><button data-o="ASSUMPTION">Assumption</button><button data-o="mod">Changed</button>
+        </div>
+      </div>
+      <div class="table-scroll"><table class="inputs" id="inputs-table"></table></div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p>Cost model: line-by-line port of <code>Prototype/src/costmodel.py</code> (team sheet "CST vs Road TCO Model"), checked by
+      <a href="tests.html">tests.html</a>. Map data © OpenStreetMap contributors (ODbL), tiles © CARTO.
+      CST data is confidential and for START Hack 2026 only: do not publish this page.</p>
+  </footer>
+</main>
+
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="js/data/params.js"></script>
+<script src="js/data/geo.js"></script>
+<script src="js/content.js"></script>
+<script src="js/model.js"></script>
+<script src="js/routing.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/map.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/results.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
