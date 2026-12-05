@@ -24,12 +24,13 @@ Prototype/
   main.py                  entry point: python3 main.py (run from Prototype/)
   src/params.py            loads parameters, tags each one CST or ASSUMPTION
   src/                     model code (cost model, routing/simulation, ...)
-  data/cst/                CST data pack + handbook (read-only); parameters.csv = values taken from it
   data/assumptions.csv     our own assumptions, one row each with a source
   data/public/             raw public data (OSM, BFS)
   outputs/                 generated results (git-ignored)
   tests/                   python3 -m unittest discover tests
 ```
+**CST data has one home: `data/` at the repo root** (handbook, data pack, emission factors, pitch), read-only. Values taken from it go in `data/cst_parameters.csv`. Code finds these paths through `src/params.py` (`CST_DIR`, `CST_DATA_PACK`, `CST_FILE`); don't keep copies anywhere else. Zurich map data is in `map/` at the repo root.
+
 Parameter CSVs use the columns `name,value,unit,source,note`. A name may live in only one of the two files, and every row needs a source; `load_params()` rejects anything else. Python 3.9 (system), standard library only so far.
 
 ## Hard rules (these apply to all code and outputs)
@@ -40,4 +41,8 @@ Parameter CSVs use the columns `name,value,unit,source,note`. A name may live in
 
 ## Status / open decisions
 - Scenario (city, hub location, product groups, customers): **not yet chosen**.
-- Stack: the prototype is in Python; the later version will be JavaScript. Libraries (e.g. OR-Tools or SimPy) are not chosen yet.- Team, roles, deadline: to fill in.
+- Stack: the prototype is in Python; the later version will be JavaScript. Libraries (e.g. OR-Tools or SimPy) are not chosen yet.
+- Team, roles, deadline: to fill in.
+
+## CST data use
+CST files are in Git history. CST allows use only for this hack: the repo must stay private, and after the event the files must be deleted. Deleting them in a new commit is not enough; remove them from history or start a fresh repo without them.

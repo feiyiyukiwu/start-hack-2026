@@ -2,12 +2,13 @@
 
 Every parameter is one row of a CSV file with the columns
     name, value, unit, source, note
-where `source` is the place the value comes from (CST data pack page,
+where `source` is the place the value comes from (CST data pack sheet,
 OSM query, BFS table, our estimate, ...). Only two files are read:
 
-    data/cst/parameters.csv      values from the CST data pack / handbook
-    data/assumptions.csv         everything we assume ourselves
+    <repo>/data/cst_parameters.csv       values taken from the CST data pack / handbook
+    Prototype/data/assumptions.csv       everything we assume ourselves
 
+The CST originals live only in <repo>/data/ (the single source); treat them as read-only.
 A name may appear in only one of the two files, so nothing is mixed silently.
 """
 from __future__ import annotations
@@ -17,9 +18,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-CST_FILE = DATA_DIR / "cst" / "parameters.csv"
-ASSUMPTIONS_FILE = DATA_DIR / "assumptions.csv"
+PROTOTYPE_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = PROTOTYPE_DIR.parent
+
+# CST data: single source at the repo root, read-only
+CST_DIR = REPO_ROOT / "data"
+CST_DATA_PACK = CST_DIR / "2_Data_Pack" / "CST_Case_Data_Pack_START_Hack_2026_EN.xlsx"
+CST_HANDBOOK = CST_DIR / "1_Read_me_first" / "CST_Case_Handbuch_START_Hack_2026_EN.pdf"
+CST_FILE = CST_DIR / "cst_parameters.csv"
+
+# Our own assumptions
+ASSUMPTIONS_FILE = PROTOTYPE_DIR / "data" / "assumptions.csv"
 
 COLUMNS = ["name", "value", "unit", "source", "note"]
 
