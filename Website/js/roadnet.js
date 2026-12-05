@@ -308,7 +308,7 @@
     }
     const mat = { g, prof, n, pts, T, M, side, prev, unreachable };
     cache.set(ck, mat);
-    while (cache.size > 2) cache.delete(cache.keys().next().value);
+    while (cache.size > 6) cache.delete(cache.keys().next().value);
     return mat;
   }
 

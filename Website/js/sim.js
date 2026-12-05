@@ -20,10 +20,10 @@
     return [p[lo][0] + (p[hi][0] - p[lo][0]) * w, p[lo][1] + (p[hi][1] - p[lo][1]) * w];
   }
 
-  function makeLeg(plan, nodes, i, j) {
+  function makeLeg(road, nodes, i, j) {
     const a = nodes[i], b = nodes[j];
-    if (plan.road && a.pidx >= 0 && b.pidx >= 0) {
-      const lp = window.CSTRoads.legPath(plan.road.mat, a.pidx, b.pidx);
+    if (road && a.pidx >= 0 && b.pidx >= 0) {
+      const lp = window.CSTRoads.legPath(road.mat, a.pidx, b.pidx);
       if (lp && lp.pts.length > 1) {
         const total = lp.sec[lp.sec.length - 1] || 1;
         return { pts: lp.pts, frac: lp.sec.map((s) => s / total), onRoad: true };
@@ -38,10 +38,12 @@
     const f = plan.fleets[0], nodes = f.nodes;
     const tours = f.tours.map((t, ti) => {
       const legs = [];
-      for (let k = 0; k <= t.seq.length; k++) legs.push(makeLeg(plan, nodes, k === 0 ? 0 : t.seq[k - 1], k === t.seq.length ? 0 : t.seq[k]));
+      // a mixed fleet keeps one node list: each tour knows its own hub node, street matrix and vehicle type
+      const hubN = t.hubNode || 0, road = t.road || plan.road;
+      for (let k = 0; k <= t.seq.length; k++) legs.push(makeLeg(road, nodes, k === 0 ? hubN : t.seq[k - 1], k === t.seq.length ? hubN : t.seq[k]));
       const stops = t.seq.map((n) => ({ name: nodes[n].name || "(no name)", cat: nodes[n].cat, eup: nodes[n].eup, node: n, we: nodes[n].we, ws: nodes[n].ws }));
       return {
-        ti, shift: t.shift, color: nodes[t.seq[0]].we, window: nodes[t.seq[0]].we, legs, stops,
+        ti, shift: t.shift, vname: t.vehicle ? t.vehicle.name : null, color: nodes[t.seq[0]].we, window: nodes[t.seq[0]].we, legs, stops,
         t0: t.depart - t.loadMin, depart: t.depart, ret: t.ret, loadMin: t.loadMin,
         arr: t.arr, svc: t.svc, legMin: t.legMin, eup: stops.reduce((s, x) => s + x.eup, 0), km: t.km,
       };
@@ -50,7 +52,10 @@
       id: vi + 1,
       tours: tours.filter((t) => t.shift === vi).sort((a, b) => a.depart - b.depart),
     }));
-    vehicles.forEach((v) => { v.eup = v.tours.reduce((s, t) => s + t.eup, 0); v.km = v.tours.reduce((s, t) => s + t.km, 0); });
+    vehicles.forEach((v) => {
+      v.eup = v.tours.reduce((s, t) => s + t.eup, 0); v.km = v.tours.reduce((s, t) => s + t.km, 0);
+      v.vname = v.tours.length ? v.tours[0].vname : null;
+    });
     const stopCount = tours.reduce((s, t) => s + t.stops.length, 0);
     return { plan, hub: plan.hub, tours, vehicles, stopCount, scaled: f.scaled, fleetCount: plan.fleetCount, nodes };
   }

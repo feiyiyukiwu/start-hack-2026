@@ -314,24 +314,37 @@
     const hub_fixed_ops = (g("hub_supervision_h_per_day") * staff * wage_f + g("hub_fixed_equipment_chf_y") / days) / total_eup;
     let lm_lines = { "Last-mile tour": last_mile };
     let lm_km_pp = km_lm / eup_lm, lm_min_pp = h_lm * 60 / eup_lm;
+    let charging_vehicles = lv.electric ? veh_lm : 0, lm_co2_pp = null, lm_hgv = !!lv.hgv; // routed mixed fleets override these
     let stops_lm_day = stops_cst;
     if (lastmile) {
       const R = lastmile;
       if (!(R.pallets > 0)) throw new InputError("routed last mile delivered no pallets");
       const driver_rate = staff * wage_f;
-      let vehicle_rate = is_bike ? g("ebike_own_cost_chf_h") : lv.fixed_chf_h - staff;
-      if (vehicle_rate < 0) {
-        warnings.push(`${lv.name}: hourly rate below the driver rate; vehicle time set to 0`);
-        vehicle_rate = 0;
+      // a mixed fleet brings one set of totals per vehicle type; a single fleet is the one-element case
+      const fleetParts = R.byVehicle && R.byVehicle.length ? R.byVehicle : [{ vehicle: lv, totals: R }];
+      let km_cost = 0, veh_cost = 0, drv_cost = 0, base = 0, off = 0, surcharges = 0, electric_vehicles = 0, co2_km = 0;
+      for (const { vehicle: pv, totals: T } of fleetParts) {
+        const pbike = pv.name === E_CARGO_BIKE;
+        let vehicle_rate = pbike ? g("ebike_own_cost_chf_h") : pv.fixed_chf_h - staff;
+        if (vehicle_rate < 0) {
+          warnings.push(`${pv.name}: hourly rate below the driver rate; vehicle time set to 0`);
+          vehicle_rate = 0;
+        }
+        const pk = T.km * pv.variable_chf_km, pv_ = T.vehicle_h * vehicle_rate, pd = T.driver_h * driver_rate;
+        const pbase = pk + pv_ + pd;
+        const ppct = g("congestion_surcharge") * g("switch_congestion") * (pv.congestion ? 1 : 0)
+          + g("fuel_surcharge_diesel") * g("switch_fuel") * (pv.diesel ? 1 : 0);
+        km_cost += pk; veh_cost += pv_; drv_cost += pd; base += pbase;
+        off += night_premium
+          ? g("night_premium_share") * driver_rate * T.driver_night_h
+          : g("switch_offhours") * g("offhours_surcharge_share") * (pbike ? staff + g("ebike_own_cost_chf_h") : pv.fixed_chf_h) * T.pre_deadline_vehicle_h;
+        surcharges += pbase * ppct + g("switch_chilled") * g("chilled_vehicle_surcharge") * chilled * pbase;
+        if (pv.electric) electric_vehicles += T.vehicles;
+        co2_km += T.km * vehicleCo2KgKm(P, pv.name);
       }
-      const km_cost = R.km * lv.variable_chf_km;
-      const veh_cost = R.vehicle_h * vehicle_rate;
-      const drv_cost = R.driver_h * driver_rate;
-      const base = km_cost + veh_cost + drv_cost;
-      const off = night_premium
-        ? g("night_premium_share") * driver_rate * R.driver_night_h
-        : g("switch_offhours") * g("offhours_surcharge_share") * lm_chf_h * R.pre_deadline_vehicle_h;
-      const surcharges = base * pct_lm + g("switch_chilled") * g("chilled_vehicle_surcharge") * chilled * base;
+      charging_vehicles = electric_vehicles;
+      lm_co2_pp = co2_km / R.pallets;
+      lm_hgv = fleetParts.some((p) => p.vehicle.hgv);
       lm_lines = {
         "Last-mile vehicle km": km_cost / R.pallets,
         "Last-mile vehicle time": veh_cost / R.pallets,
@@ -348,7 +361,7 @@
       q_lm = R.capacity_eup;
       if (R.unserved_stops) warnings.push(`routed: ${R.unserved_stops} deliveries (${+R.unserved_eup.toFixed(2)} EUP) not served`);
     }
-    const charging = (lv.electric ? 1 : 0) * veh_lm * g("charging_chf_per_vehicle_y") / (total_eup * days);
+    const charging = charging_vehicles * g("charging_chf_per_vehicle_y") / (total_eup * days);
 
     const cst_excl_m = cst_a_handling + cons_space + cst_unload + cst_load_lm + hub_space + hub_cooling + hub_fixed_ops + last_mile + charging;
     const cst_cost = cst_excl_m + main_haul;
@@ -373,7 +386,7 @@
     const checks = {
       "Road tour fits one shift": h_road <= g("max_shift_h") ? "OK" : "Tour longer than shift",
       "Road start vs HGV night ban": rv.hgv && g("road_tour_start_h") < g("hgv_night_ban_end_h") ? "Violates 22:00-05:00 ban" : "OK",
-      "Last-mile vehicle vs night ban": lv.hgv && g("lm_start_h") < g("hgv_night_ban_end_h") ? "HGV start moved to 05:00" : "OK",
+      "Last-mile vehicle vs night ban": lm_hgv && g("lm_start_h") < g("hgv_night_ban_end_h") ? "HGV start moved to 05:00" : "OK",
       "CST meets pre-07:00 window": !lastmile ? (cst_last <= deadline ? "OK" : "Misses 07:00")
         : (!lastmile.unserved_stops ? "OK, every stop in its own window" : `${lastmile.unserved_stops} stops miss their window`),
       "Road meets pre-07:00 window": road_last <= deadline ? "OK" : "Misses 07:00",
@@ -392,7 +405,7 @@
       "Consolidation hub cooling": cool_cons_kwh * elec,
       "Funicular main haul": g("funicular_distance_km") * g("funicular_kwh_per_eup_km") * elec,
       "Distribution hub cooling": cool_dist_kwh * elec,
-      "Last-mile vehicle": lm_km_pp * vehicleCo2KgKm(P, lv.name),
+      "Last-mile vehicle": lm_co2_pp !== null ? lm_co2_pp : lm_km_pp * vehicleCo2KgKm(P, lv.name),
     };
     const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
     const road_co2 = sum(road_co2_breakdown), cst_co2 = sum(cst_co2_breakdown);
