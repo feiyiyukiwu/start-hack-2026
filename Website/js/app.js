@@ -1,0 +1,270 @@
+/* App state and wiring: every change goes through schedule() -> compute() -> render. */
+(function () {
+  "use strict";
+  const D = window.CST_DATA, CONTENT = window.CST_CONTENT;
+  const BASE = Object.fromEntries(Object.entries(D.params).map(([k, p]) => [k, p.value]));
+  const BASE_SC = { road_vehicle: "Truck 18 t, diesel", lm_vehicle: "Delivery van 3.5 t, electric", hub_location: "Inner city" };
+  const AREA = window.CSTRouting.districtAreaKm2(D.district);
+  const ROUTE_PARAMS = ["drop_scale", "demand_factor", "shippers_bundled", "address_overlap_share", "lm_bundling", "bundling_even_split",
+    "capacity_rounding_step_eup", "stop_service_fixed_min", "stop_service_min_per_eup", "loading_fixed_min", "loading_per_eup_min",
+    "max_shift_h", "lm_start_h", "hgv_night_ban_end_h", "routing_detour_factor", "min_driver_shift_h", "offhours_deadline_h",
+    "night_start_h", "night_end_h", "hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon"];
+
+  const deepCats = () => JSON.parse(JSON.stringify(D.categories));
+  const state = {
+    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base",
+    enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
+  };
+  const wtp = JSON.parse(JSON.stringify(CONTENT.WTP));
+  wtp.offered = wtp.services.map(() => true);
+  let lastGood = null, clockMin = 240, playing = null, inputsFilter = { q: "", o: "" }, extraNotes = [];
+
+  // ---------------------------------------------------------------- routing with a small cache
+  const planCache = new Map();
+  function getPlan(P, lmVehicle, hubLocation) {
+    const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats]);
+    if (planCache.has(key)) return planCache.get(key);
+    const plan = window.CSTRouting.planDay(P, D.vehicles[lmVehicle], D.customers, state.cats,
+      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled });
+    planCache.set(key, plan);
+    if (planCache.size > 40) planCache.delete(planCache.keys().next().value);
+    return plan;
+  }
+
+  function priced(P, sc, mode) {
+    if (mode === "formula") return { result: window.CSTModel.evaluate(P, D.vehicles, sc, {}), plan: getPlanSafe(P, sc) };
+    const plan = getPlanSafe(P, sc);
+    if (!plan.ok) return { result: { ok: false, errors: plan.errors }, plan };
+    return { result: window.CSTRouting.priceRouted(P, D.vehicles, sc, {}, plan, AREA), plan };
+  }
+  function getPlanSafe(P, sc) {
+    try { return getPlan(P, sc.lm_vehicle, sc.hub_location); } catch (e) { return { ok: false, errors: ["routing error: " + e.message] }; }
+  }
+
+  // ---------------------------------------------------------------- break-even sweeps (sheet formula)
+  function sweep(param, xs) {
+    return xs.map((x) => {
+      const r = window.CSTModel.evaluate(state.P, D.vehicles, state.sc, { [param]: x });
+      return r.ok ? r.m_max : NaN;
+    });
+  }
+  const range = (lo, hi, n) => Array.from({ length: n }, (_, i) => lo + (hi - lo) * i / (n - 1));
+  function sweeps() {
+    const P = state.P;
+    const one = (param, title, xs, unit, xFmt) => {
+      const ys = sweep(param, xs);
+      const x0 = P[param];
+      const r0 = window.CSTModel.evaluate(P, D.vehicles, state.sc, {});
+      return { title, xs, ys, x0, y0: r0.ok ? r0.m_max : NaN, unit, xFmt };
+    };
+    const stopKm = (() => { const r = window.CSTModel.evaluate(P, D.vehicles, state.sc, {}); return r.ok ? r.detail.dstop_cst : 0.5; })();
+    const sd = one("stop_distance_override_km", "vs. distance between stops (km)", range(0.1, 4, 40), "km between stops");
+    sd.x0 = P.stop_distance_override_km > 0 ? P.stop_distance_override_km : stopKm;
+    return [
+      one("drop_size_eup", "vs. pallets per stop", range(0.25, 12, 48), "pallets per stop"),
+      one("daily_volume_per_shipper", "vs. daily volume per shipper", range(20, 1200, 60), "pallets/day per shipper"),
+      one("shippers_bundled", "vs. shippers bundled N", range(1, 12, 12), "shippers"),
+      sd,
+    ];
+  }
+
+  // ---------------------------------------------------------------- comparisons
+  function compareHub() {
+    const out = {};
+    for (const loc of ["Inner city", "City edge"]) out[loc] = priced(state.P, Object.assign({}, state.sc, { hub_location: loc }), state.mode).result;
+    return out;
+  }
+  function compareBundle(cur) {
+    const N = state.P.shippers_bundled;
+    if (state.mode === "routed") {
+      if (!(N > 1)) return null;
+      const on = state.P.lm_bundling === 1;
+      const alt = priced(Object.assign({}, state.P, { lm_bundling: on ? 0 : 1 }), state.sc, "routed").result;
+      const a = on ? cur : alt, b = on ? alt : cur;
+      const diff = a.ok && b.ok ? a.cst_cost - b.cst_cost : NaN;
+      return {
+        aTitle: `Bundled: one CST fleet for ${N} shippers`, a, bTitle: `Unbundled: ${N} separate fleets`, b, aOn: on,
+        note: isFinite(diff) ? `Bundling ${diff <= 0 ? "saves" : "costs"} <b>${window.CSTResults.chf(Math.abs(diff))} CHF per pallet</b> in the CST chain: fewer, fuller tours to the same customers.` : "",
+      };
+    }
+    const single = window.CSTModel.evaluate(state.P, D.vehicles, state.sc, { shippers_bundled: 1 });
+    if (!(N > 1)) return null;
+    const diff = cur.ok && single.ok ? single.cst_cost - cur.cst_cost : NaN;
+    return {
+      aTitle: `${N} shippers bundled at the hub`, a: cur, bTitle: "One shipper alone", b: single, aOn: true,
+      note: isFinite(diff) ? `Bundling ${N} shippers saves <b>${window.CSTResults.chf(diff)} CHF per pallet</b> (sheet formula: shared addresses become one stop).` : "",
+    };
+  }
+
+  // ---------------------------------------------------------------- compute + render
+  let pending = false;
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; compute(); });
+  }
+
+  function compute() {
+    window.CSTControls.sync(state);
+    let out;
+    try { out = priced(state.P, state.sc, state.mode); } catch (e) { out = { result: { ok: false, errors: ["unexpected error: " + e.message] }, plan: null }; }
+    const r = out.result;
+    const errBox = document.getElementById("errors");
+    window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
+    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, enabled: state.enabled, P: state.P });
+    updateMapCard(out.plan, r);
+    tick();
+    if (!r.ok) {
+      errBox.hidden = false;
+      errBox.innerHTML = "<b>These inputs cannot be calculated:</b> " + r.errors.map((e) => window.CSTControls.esc(e)).join(" · ") + (lastGood ? "<br>The results below still show the last valid calculation." : "");
+      document.getElementById("results").style.opacity = lastGood ? 0.55 : 1;
+      return;
+    }
+    errBox.hidden = true;
+    document.getElementById("results").style.opacity = 1;
+    lastGood = r;
+    const ctx = {
+      state, result: r, plan: out.plan, sweeps: sweeps(), cmpHub: compareHub(), cmpBundle: compareBundle(r),
+      wtp, onWtp: () => window.CSTResults.render(Object.assign(ctx, {})), inputsFilter, extraNotes, clockMin,
+    };
+    window.CSTResults.render(ctx);
+    lastCtx = ctx;
+  }
+  let lastCtx = null;
+
+  function updateMapCard(plan, r) {
+    const card = document.getElementById("map-card");
+    const lv = state.sc.lm_vehicle;
+    if (!plan || !plan.ok) {
+      card.innerHTML = `<h4>Routing</h4><div class="row">${window.CSTControls.esc((plan && plan.errors || ["not available"]).join("; "))}</div>`;
+      return;
+    }
+    const T = plan.totals;
+    const fmt = window.CSTResults.chf;
+    card.innerHTML = `<h4>${state.mode === "routed" ? "Routed last mile" : "Map tours (illustration)"}</h4>
+      <div class="row">Vehicle<b>${window.CSTControls.esc(lv)}</b></div>
+      <div class="row">Pallets / day<b>${fmt(T.pallets, 1)}</b></div>
+      <div class="row">Stops · tours<b>${Math.round(T.stops)} · ${Math.round(T.tours)}</b></div>
+      <div class="row">Vehicles (shifts)<b>${Math.round(T.vehicles)}</b></div>
+      <div class="row">Km per pallet<b>${fmt(T.km / T.pallets)}</b></div>
+      <div class="row">Last delivery<b>${window.CSTResults.clock(T.last_delivery_h)}</b></div>
+      ${r && r.ok ? `<div class="row">CST CHF / pallet<b style="color:var(--mint)">${fmt(r.cst_cost)}</b></div>` : ""}
+      ${plan.fleetCount > 1 ? `<div class="row" style="color:var(--amber)">Showing shipper 1 of ${plan.fleetCount} fleets</div>` : ""}
+      <div class="legend">${Object.entries(window.CSTCharts.WINDOW_COLORS).map(([e, c]) => `<div><span class="swatch" style="background:${c}"></span>tour for window until ${String(e).padStart(2, "0")}:00</div>`).join("")}
+        <div><span class="dot" style="background:#fff"></span>customer served by now</div></div>`;
+    document.getElementById("map-note").innerHTML = state.mode === "routed"
+      ? "Tours: in-browser heuristic (sweep per delivery window, nearest neighbour + 2-opt, shifts ≤ max shift). Distances are straight lines × detour factor, so lines on the map are not street routes. The Python prototype solves the same day with OR-Tools on the OSM road graph."
+      : "The cost now uses the sheet formula; the tours on the map are the routed plan for the same settings, shown for illustration.";
+  }
+
+  // ---------------------------------------------------------------- clock / animation
+  function tick() {
+    const s = window.CSTMap.setClock(clockMin);
+    document.getElementById("clock-label").textContent = window.CSTResults.clock(clockMin / 60);
+    document.getElementById("clock").value = clockMin;
+    const pct = s.total ? s.delivered / s.total * 100 : 0;
+    document.getElementById("clock-stats").innerHTML = s.total
+      ? `<b>${s.onRoad}</b> on the road · <b>${s.loading}</b> loading at the hub · <b>${s.delivered.toFixed(1)}</b> / ${s.total.toFixed(1)} pallets delivered (${pct.toFixed(0)} %)${s.scaled ? ` · per shipper` : ""}`
+      : "";
+    const g = document.getElementById("gantt");
+    if (g) window.CSTCharts.moveGanttClock(g, clockMin);
+  }
+  function togglePlay() {
+    const btn = document.getElementById("play");
+    if (playing) { clearInterval(playing); playing = null; btn.textContent = "▶"; return; }
+    if (clockMin >= 700) clockMin = 180;
+    btn.textContent = "❚❚";
+    playing = setInterval(() => {
+      clockMin += 1.5;
+      if (clockMin >= 720) { clockMin = 720; togglePlay(); }
+      tick();
+    }, 40);
+  }
+
+  // ---------------------------------------------------------------- handlers
+  function setParam(n, v) {
+    state.P[n] = v;
+    state.preset = null;
+    schedule();
+  }
+  function applyPreset(id) {
+    const pr = CONTENT.PRESETS.find((p) => p.id === id);
+    state.P = Object.assign({}, BASE);
+    state.sc = Object.assign({}, BASE_SC);
+    extraNotes = [];
+    if (pr.p) Object.assign(state.P, pr.p);
+    if (pr.scale) for (const [k, f] of Object.entries(pr.scale)) state.P[k] = BASE[k] * f;
+    if (pr.sc) Object.assign(state.sc, pr.sc);
+    if (pr.fromParam) for (const [k, src] of Object.entries(pr.fromParam)) state.P[k] = BASE[src];
+    if (pr.special === "breakdown") {
+      const shuttle = roadShuttleCost(state.P);
+      state.P.main_haul_price_chf_eup = +shuttle.toFixed(2);
+      state.P.funicular_speed_kmh = state.P.road_access_speed_kmh;
+      extraNotes.push(`Funicular breakdown (team ASSUMPTION): M replaced by a full 18 t truck shuttle from the consolidation hub to the urban hub = ${shuttle.toFixed(2)} CHF/pallet (CST truck rates, ${state.P.funicular_distance_km} km each way); "funicular speed" set to the road speed.`);
+    }
+    state.preset = id;
+    schedule();
+  }
+  /** Fallback main haul when the funicular is down: full 18 t diesel truck there and back, per pallet (CST rates). */
+  function roadShuttleCost(P) {
+    const v = D.vehicles["Truck 18 t, diesel"];
+    const w = window.CSTModel.averageWeightKg(P) || 300;
+    const step = P.capacity_rounding_step_eup;
+    const q = Math.max(step, Math.min(v.floor_eup, Math.floor(v.payload_t * 1000 / w / step + 1e-9) * step));
+    const km = 2 * P.funicular_distance_km;
+    const h = km / P.road_access_speed_kmh + (P.loading_fixed_min + q * P.loading_per_eup_min) / 60 + q * w / 1000 * P.unload_min_per_1000kg / 60;
+    const pct = P.congestion_surcharge * P.switch_congestion + P.fuel_surcharge_diesel * P.switch_fuel;
+    return (km * v.variable_chf_km + h * v.fixed_chf_h) * (1 + pct) / q;
+  }
+
+  function buildChips() {
+    const box = document.getElementById("cat-chips");
+    const counts = {};
+    D.customers.forEach((c) => { counts[c[2]] = (counts[c[2]] || 0) + 1; });
+    box.innerHTML = Object.keys(D.categories).filter((c) => counts[c]).map((c) =>
+      `<span class="chip on" data-cat="${c}"><span class="dot" style="background:${window.CSTMap.catColor(c, D.categories)}"></span>${c.replace("_", " ")} <small>${counts[c]}</small></span>`).join("") +
+      '<span class="fine" style="align-self:center;margin:0 0 0 6px">Click a category to drop it from today\'s deliveries.</span>';
+    box.querySelectorAll(".chip").forEach((ch) => ch.addEventListener("click", () => {
+      const c = ch.dataset.cat;
+      state.enabled[c] = state.enabled[c] === false;
+      ch.classList.toggle("on", state.enabled[c]); ch.classList.toggle("off", !state.enabled[c]);
+      state.preset = null;
+      schedule();
+    }));
+  }
+
+  function initInputsTable() {
+    document.getElementById("inputs-search").addEventListener("input", (e) => { inputsFilter.q = e.target.value.trim().toLowerCase(); if (lastCtx) window.CSTResults.render(lastCtx); });
+    document.querySelectorAll("#inputs-origin button").forEach((b) => b.addEventListener("click", () => {
+      document.querySelectorAll("#inputs-origin button").forEach((x) => x.classList.toggle("on", x === b));
+      inputsFilter.o = b.dataset.o;
+      if (lastCtx) window.CSTResults.render(lastCtx);
+    }));
+  }
+
+  function start() {
+    window.CSTMap.init({ onHubSelect: (loc) => { state.sc.hub_location = loc; state.preset = null; schedule(); } });
+    window.CSTControls.init(state, {
+      onParam: (n, v, isReset) => { setParam(n, v); if (isReset) window.CSTControls.sync(state); },
+      onScenario: (k, v) => { state.sc[k] = v; state.preset = null; schedule(); },
+      onMode: (m) => { state.mode = m; schedule(); },
+      onPreset: applyPreset,
+      onResetAll: () => {
+        state.cats = deepCats();
+        Object.keys(state.enabled).forEach((c) => { state.enabled[c] = true; });
+        document.querySelectorAll("#cat-chips .chip").forEach((ch) => { ch.classList.add("on"); ch.classList.remove("off"); });
+        window.CSTControls.syncCategories(state);
+        applyPreset("base");
+      },
+      onCategory: (cat, f, v) => { state.cats[cat][f] = v; state.preset = null; schedule(); },
+    });
+    buildChips();
+    initInputsTable();
+    document.getElementById("play").addEventListener("click", togglePlay);
+    document.getElementById("clock").addEventListener("input", (e) => { clockMin = +e.target.value; tick(); });
+    compute();
+  }
+
+  window.CSTApp = { state, compute, applyPreset };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
