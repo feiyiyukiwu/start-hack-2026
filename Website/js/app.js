@@ -11,9 +11,16 @@
     "night_start_h", "night_end_h", "hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon",
     "routing_use_roads", "urban_speed_factor", ...Object.keys(D.params).filter((k) => k.startsWith("speed_kmh_"))];
 
+  const WB = D.workbook || null;
+  /** Rank-1 hub of each group is the default (project workbook); rank 2 can be picked on the map or in the hub card. */
+  const defaultHubSel = () => {
+    const o = {};
+    if (WB) WB.hubs.forEach((h) => { if (h.rank === 1) o[h.category] = h.id; });
+    return o;
+  };
   const deepCats = () => JSON.parse(JSON.stringify(D.categories));
   const state = {
-    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base",
+    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(),
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
   };
   const wtp = JSON.parse(JSON.stringify(CONTENT.WTP));
@@ -123,7 +130,8 @@
     window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
     const busy = document.getElementById("road-busy");
     if (busy) busy.hidden = true;
-    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, enabled: state.enabled, P: state.P });
+    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, P: state.P });
+    if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r);
     tick();
     if (!r.ok) {
@@ -203,6 +211,19 @@
   // Changing a road-class speed means a new search over the whole street network (about a second), so wait
   // until the slider rests. Everything else, including urban_speed_factor, recalculates immediately.
   let slowTimer = null;
+  /** Use one of the workbook's hub candidates: moves the hub of its group and switches to that group. */
+  function selectHub(category, id) {
+    const h = WB && id ? WB.hubs.find((x) => x.id === id && x.category === category) : null;
+    if (h) {
+      state.hubSel[category] = h.id;
+      if (category === "Inner city") { state.P.hub_lat = h.lat; state.P.hub_lon = h.lon; }
+      else { state.P.hub_edge_lat = h.lat; state.P.hub_edge_lon = h.lon; }
+    }
+    state.sc.hub_location = category;
+    state.preset = null;
+    schedule();
+  }
+
   function setParam(n, v) {
     state.P[n] = v;
     state.preset = null;
@@ -217,6 +238,7 @@
     const pr = CONTENT.PRESETS.find((p) => p.id === id);
     state.P = Object.assign({}, BASE);
     state.sc = Object.assign({}, BASE_SC);
+    state.hubSel = defaultHubSel();
     extraNotes = [];
     if (pr.p) Object.assign(state.P, pr.p);
     if (pr.scale) for (const [k, f] of Object.entries(pr.scale)) state.P[k] = BASE[k] * f;
@@ -286,7 +308,7 @@
 
   function start() {
     const selectVehicle = (id) => { window.CSTMap.select(id); if (window.CSTFleet) window.CSTFleet.refresh(); tick(); };
-    window.CSTMap.init({ onHubSelect: (loc) => { state.sc.hub_location = loc; state.preset = null; schedule(); }, onVehicleSelect: selectVehicle });
+    window.CSTMap.init({ onHubSelect: selectHub, onVehicleSelect: selectVehicle });
     if (window.CSTFleet) window.CSTFleet.init({ onSelect: selectVehicle });
     document.querySelectorAll("#sim-speed button").forEach((b) => b.addEventListener("click", () => {
       simSpeed = +b.dataset.s;

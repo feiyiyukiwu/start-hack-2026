@@ -33,7 +33,7 @@
     <div class="eyebrow">START Hack 2026 · Cargo sous terrain challenge</div>
     <h1>The last mile from the CST hub, <span class="accent">per pallet.</span></h1>
     <p class="lead">Consolidation hub → freight funicular → urban hub → customer, compared with a direct truck from the
-      same consolidation hub. 747 real gastronomy and retail customers in Zurich Kreis 4 and 5. Change any variable and
+      same consolidation hub. <span id="hero-customers">Real gastronomy and retail customers</span> in Zurich Kreis 4 and 5. Change any variable and
       the model recalculates instantly.</p>
     <div class="hero-kpis" id="hero-kpis"></div>
     <div class="legend-origin">
@@ -147,6 +147,16 @@
       </div>
     </div>
 
+    <div class="card" id="hubs-card">
+      <div class="card-eyebrow">Hub candidates · the two best of each type (workbook ranking)</div>
+      <div id="hub-candidates"></div>
+    </div>
+
+    <div class="card" id="customers-card">
+      <div class="card-eyebrow">Customers &amp; demand · restaurants and supermarkets in the active districts</div>
+      <div id="customer-summary"></div>
+    </div>
+
     <div class="card">
       <div class="card-eyebrow">Operational concept · one typical day</div>
       <div id="ops"></div>
@@ -199,6 +209,7 @@
 <script src="js/data/params.js"></script>
 <script src="js/data/geo.js"></script>
 <script src="js/data/roads.js"></script>
+<script src="js/data/workbook.js"></script>
 <script src="js/content.js"></script>
 <script src="js/model.js"></script>
 <script src="js/roadnet.js"></script>
@@ -209,6 +220,7 @@
 <script src="js/controls.js"></script>
 <script src="js/fleet.js"></script>
 <script src="js/results.js"></script>
+<script src="js/workbook-ui.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

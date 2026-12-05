@@ -21,6 +21,9 @@
     });
   }
 
+  const shortName = (n) => String(n).replace(/\s*\(.*$/, "");
+  const hubLabel = (h) => `${h.category === "Inner city" ? "Inner" : "Edge"} #${h.rank} · ${escapeHtml(shortName(h.name))}`;
+
   function init(opts) {
     handlers = opts || {};
     const D = window.CST_DATA;
@@ -45,15 +48,22 @@
       interactive: false,
     }).addTo(map);
     const P0 = D.params;
-    map.fitBounds(layers.district.getBounds().extend([P0.hub_edge_lat.value, P0.hub_edge_lon.value]), { paddingTopLeft: [30, 30], paddingBottomRight: [window.innerWidth > 860 ? 300 : 30, 90] });
+    const WB = D.workbook || null;
+    const hubList = WB ? WB.hubs : [];
+    let bounds = layers.district.getBounds().extend([P0.hub_edge_lat.value, P0.hub_edge_lon.value]);
+    hubList.forEach((h) => { bounds = bounds.extend([h.lat, h.lon]); });
+    map.fitBounds(bounds, { paddingTopLeft: [30, 30], paddingBottomRight: [window.innerWidth > 860 ? 300 : 30, 90] });
 
     layers.tours = L.layerGroup().addTo(map);
     layers.customers = L.layerGroup().addTo(map);
-    custMarkers = D.customers.map((c) => {
+    custMarkers = D.customers.map((c, i) => {
       const m = L.circleMarker([c[0], c[1]], {
         renderer: canvas, radius: 3.2, weight: 1, color: catColor(c[2], D.categories), fillColor: catColor(c[2], D.categories), fillOpacity: 0.85,
       });
-      m.bindTooltip(`<b>${escapeHtml(c[3] || "(no name)")}</b><br>${c[2].replace("_", " ")}`, { direction: "top" });
+      const d = WB && WB.detail[i];
+      m.bindTooltip(d
+        ? `<b>${escapeHtml(d.name)}</b><br>${escapeHtml(d.type || d.kind)} · Kreis ${d.kreis}<br>${escapeHtml(d.address)}<br>${d.eup_day} pallets/day · window ${escapeHtml(d.window || "")}`
+        : `<b>${escapeHtml(c[3] || "(no name)")}</b><br>${c[2].replace("_", " ")}`, { direction: "top" });
       m.addTo(layers.customers);
       return m;
     });
@@ -70,12 +80,18 @@
       renderer: svgR, color: "#5aa9ff", weight: 10, opacity: 0.12, interactive: false,
     }).addTo(layers.funicular);
 
-    hubMarkers["Inner city"] = L.marker([P.hub_lat.value, P.hub_lon.value], { icon: hubIcon("", "Urban hub · inner city"), zIndexOffset: 1000 })
-      .on("click", () => handlers.onHubSelect && handlers.onHubSelect("Inner city")).addTo(map);
-    hubMarkers["City edge"] = L.marker([P.hub_edge_lat.value, P.hub_edge_lon.value], { icon: hubIcon("idle", "Urban hub · city edge"), zIndexOffset: 1000 })
-      .on("click", () => handlers.onHubSelect && handlers.onHubSelect("City edge")).addTo(map);
-    hubMarkers["Inner city"].bindTooltip("Pfingstweidstrasse 31 (ASSUMPTION, geocoded OSM). Click to use this hub.", { direction: "bottom", offset: [0, 14] });
-    hubMarkers["City edge"].bindTooltip("Zurich Altstetten station (ASSUMPTION, geocoded OSM). Click to use this hub.", { direction: "bottom", offset: [0, 14] });
+    if (hubList.length) {
+      hubList.forEach((h) => {
+        hubMarkers[h.id] = L.marker([h.lat, h.lon], { icon: hubIcon("idle", hubLabel(h)), zIndexOffset: 1000 - h.rank * 10 })
+          .on("click", () => handlers.onHubSelect && handlers.onHubSelect(h.category, h.id)).addTo(map);
+        hubMarkers[h.id].bindTooltip(`<b>${escapeHtml(h.name)}</b><br>${escapeHtml(h.address)}<br>#${h.rank} ${h.category.toLowerCase()} hub in the project workbook. Click to use this hub.`, { direction: "bottom", offset: [0, 14] });
+      });
+    } else {
+      hubMarkers["Inner city"] = L.marker([P.hub_lat.value, P.hub_lon.value], { icon: hubIcon("", "Urban hub · inner city"), zIndexOffset: 1000 })
+        .on("click", () => handlers.onHubSelect && handlers.onHubSelect("Inner city")).addTo(map);
+      hubMarkers["City edge"] = L.marker([P.hub_edge_lat.value, P.hub_edge_lon.value], { icon: hubIcon("idle", "Urban hub · city edge"), zIndexOffset: 1000 })
+        .on("click", () => handlers.onHubSelect && handlers.onHubSelect("City edge")).addTo(map);
+    }
 
     vehLayer = L.layerGroup().addTo(map);
     return true;
@@ -104,8 +120,16 @@
     const P = D.params;
     // hubs
     const active = state.hub_location;
-    hubMarkers["Inner city"].setIcon(hubIcon(active === "Inner city" ? "" : "idle", "Urban hub · inner city"));
-    hubMarkers["City edge"].setIcon(hubIcon(active === "City edge" ? "" : "idle", "Urban hub · city edge"));
+    if (D.workbook) {
+      D.workbook.hubs.forEach((h) => {
+        const on = h.category === active && (state.hubSel || {})[h.category] === h.id;
+        hubMarkers[h.id].setIcon(hubIcon(on ? "" : "idle", hubLabel(h)));
+        hubMarkers[h.id].setZIndexOffset(on ? 2000 : 1000 - h.rank * 10);
+      });
+    } else {
+      hubMarkers["Inner city"].setIcon(hubIcon(active === "Inner city" ? "" : "idle", "Urban hub · inner city"));
+      hubMarkers["City edge"].setIcon(hubIcon(active === "City edge" ? "" : "idle", "Urban hub · city edge"));
+    }
     const hubLL = active === "City edge" ? [state.P.hub_edge_lat, state.P.hub_edge_lon] : [state.P.hub_lat, state.P.hub_lon];
     const cons = [P.consolidation_hub_lat.value, P.consolidation_hub_lon.value];
     layers.funicularLine.setLatLngs([cons, hubLL]);

@@ -3,7 +3,7 @@ daily_volume_per_shipper,400,EUP/day,"Our assumption, team sheet 'CST vs Road TC
 shippers_bundled,5,shippers,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",bundling lever
 address_overlap_share,0.3,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",share of a shipper's addresses also served by other shippers
 drop_size_eup,2,EUP per stop,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",key break-even lever
-service_area_km2,7,km2,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","Zurich Kreis 1, 4, 5 (about 7 km2)"
+service_area_km2,7,km2,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","Team sheet service area (about 7 km2), used in formula mode only and kept for the golden tests; routed mode uses the area of the active districts"
 route_constant_k,0.93,-,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs (literature)",BHH 0.71 x road circuity 1.3; route km = k*sqrt(n*A)
 stop_distance_override_km,0,km,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",0 = off: distance between stops computed from density
 share_groceries_ambient,0.4,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",

@@ -1,0 +1,4 @@
+kreis,name,status,note
+1,Kreis 1 (Altstadt),hidden,"Stored in full, not shown on the website. Set status to active only when the team says so."
+4,Kreis 4 (Aussersihl),active,Shown on the website.
+5,Kreis 5 (Industriequartier),active,Shown on the website.

@@ -224,7 +224,8 @@
     const cats = state.cats;
     const rows = Object.entries(cats).map(([n, c]) => {
       const count = D().customers.filter((cu) => cu[2] === n).length;
-      return `<tr data-cat="${n}"><td><span class="dot" style="background:${window.CSTMap.catColor(n, cats)}"></span> ${n.replace("_", " ")} <small style="color:var(--dim)">(${count} in OSM)</small></td>
+      if (!count) return "";
+      return `<tr data-cat="${n}"><td><span class="dot" style="background:${window.CSTMap.catColor(n, cats)}"></span> ${n.replace("_", " ")} <small style="color:var(--dim)">(${count} customers)</small></td>
         <td>${c.group}</td>
         <td class="num"><input type="number" step="any" data-f="eup_per_day" value="${c.eup_per_day}"></td>
         <td class="num"><input type="number" step="any" data-f="window_start_h" value="${c.window_start_h}"></td>
@@ -232,8 +233,8 @@
         <td class="num"><input type="number" step="any" data-f="weight_kg" value="${c.weight_kg}"></td>
         <td class="num"><input type="number" step="any" data-f="chilled_share" value="${c.chilled_share}"></td></tr>`;
     }).join("");
-    det.innerHTML = `<summary><h3>Customer demand & delivery windows</h3><span class="meta">${Object.keys(cats).length} categories · ASSUMPTION · map routing</span><span class="chev">›</span></summary>
-      <div style="padding:4px 20px 20px"><p class="fine" style="margin-top:0">Pallets per customer and day, and the delivery window, per OSM category (Prototype/data/customer_categories.csv). Used by the routed last mile.</p>
+    det.innerHTML = `<summary><h3>Customer demand & delivery windows</h3><span class="meta">${Object.keys(cats).filter((n) => D().customers.some((cu) => cu[2] === n)).length} categories · ASSUMPTION · map routing</span><span class="chev">›</span></summary>
+      <div style="padding:4px 20px 20px"><p class="fine" style="margin-top:0">Mean pallets per customer and day, and the delivery window, per customer category (from the project workbook; ASSUMPTION estimates). Each restaurant and branch keeps its own demand around this mean, so changing EUP/day scales the whole category. Used by the routed last mile.</p>
       <div class="table-scroll"><table class="cat-table"><thead><tr><th>Category</th><th>Group</th><th class="num">EUP/day</th><th class="num">Window from</th><th class="num">Window to</th><th class="num">kg/EUP</th><th class="num">Chilled</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     det.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => {
       const x = Number(inp.value.replace(",", "."));
@@ -279,7 +280,7 @@
     document.getElementById("lmv-hint").textContent = vh(lv);
     document.getElementById("rv-hint").textContent = vh(rv);
     document.getElementById("mode-hint").textContent = state.mode === "routed"
-      ? "Tours on the 747 real customers (in-browser heuristic)" : "Team sheet density formula (golden-tested)";
+      ? `Tours on the ${D().customers.length} real customers (in-browser heuristic)` : "Team sheet density formula (golden-tested)";
     document.querySelectorAll(".preset").forEach((b) => b.classList.toggle("on", b.dataset.id === state.preset));
   }
 

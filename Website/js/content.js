@@ -139,7 +139,7 @@
     { id: "base", label: "Base case", desc: "All values as in the data files" },
     { id: "peak", label: "Demand peak ×1.5", desc: "Pre-Christmas week: 50 % more pallets", p: { demand_factor: 1.5 }, scale: { daily_volume_per_shipper: 1.5 } },
     { id: "breakdown", label: "Funicular breakdown", desc: "CST tunnel down: pallets shuttle from the consolidation hub to the urban hub by full 18 t trucks", special: "breakdown" },
-    { id: "edge", label: "City-edge hub", desc: "Urban hub at Zurich Altstetten", sc: { hub_location: "City edge" } },
+    { id: "edge", label: "City-edge hub", desc: "Urban hub at the city edge", sc: { hub_location: "City edge" } },
     { id: "etruck", label: "E-truck 7.5 t", desc: "Bigger electric vehicle; night ban applies", sc: { lm_vehicle: "E-truck 7.5 t, electric" } },
     { id: "bike", label: "E-cargo bikes", desc: "Last mile on e-cargo bikes", sc: { lm_vehicle: "E-cargo bike" } },
     { id: "lowhandling", label: "Automated handling", desc: "CST's low handling cost per step", fromParam: { handling_cost_chf_per_step: "handling_cost_low_chf_per_step" } },

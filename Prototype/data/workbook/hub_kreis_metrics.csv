@@ -1,0 +1,13 @@
+hub_id,kreis,dw_km,dw_min_adjusted,route_primary_km,route_primary_min,route_main_road,route_alt_km,route_alt_min,route_alt_source
+IC1,1,4.3384,11.093994,5.09,10.4,Hohlstrasse,5.81,12.1,OSRM alternative
+IC1,4,2.97176,7.105925,2.63,5.2,Hohlstrasse,3.2875,7.02,No alternative – assumption
+IC1,5,1.928092,5.349904,1.83,5.1,Pfingstweidstrasse 1; 3,2.26,5.3,OSRM alternative
+IC3,1,3.246195,8.438292,2.95,7,Bederstrasse,3.55,7.5,OSRM alternative
+IC3,4,2.928631,6.86423,3.01,5.8,Stauffacherstrasse,3.01,6.3,OSRM alternative
+IC3,5,4.690223,10.720236,4.92,9.5,Manessestrasse 4,6.15,12.825,No alternative – assumption
+CE1,1,4.760166,10.960757,5.18,9.9,Albisriederstrasse,5.68,10.4,OSRM alternative
+CE1,4,3.143657,6.790608,3.13,5.6,Aemtlerstrasse,3.13,5.7,OSRM alternative
+CE1,5,3.898241,8.257669,4.01,6.9,Hardbrücke,5.0125,9.315,No alternative – assumption
+CE3,1,6.829949,14.941091,7.34,13.3,Badenerstrasse,7.84,13.9,OSRM alternative
+CE3,4,5.15798,10.736863,4.91,8.5,Hohlstrasse,4.96,9.2,OSRM alternative
+CE3,5,5.333474,11.048929,5.31,10.5,Hohlstrasse,6.17,10.5,OSRM alternative
