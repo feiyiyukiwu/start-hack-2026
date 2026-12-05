@@ -1,12 +1,14 @@
 """Run from Prototype/: python -m unittest discover tests (needs numpy, scipy, ortools: use ../.venv)."""
 import dataclasses
+import functools
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from src.costmodel import InputError, Scenario, evaluate
 from src.customers import (Category, Customer, build_stops, load_categories, load_customers, public_files)
-from src.lastmile import (RoutedTotals, capacity_units, plan_last_mile, schedule_shifts, simulate_tour,
+from src.lastmile import (NotCached, RoutedTotals, capacity_units, plan_last_mile, schedule_shifts, simulate_tour,
                           split_stops)
 from src.params import load_params
 from src.routing import TimedTour, solve_vrp_tw
@@ -312,6 +314,64 @@ class RoutedIntegrationTest(unittest.TestCase):
         _, double = self.cost(demand_factor=2)
         self.assertAlmostEqual(double.totals.volume_eup, 2 * base.totals.volume_eup)
         self.assertAlmostEqual(double.totals.pallets, 2 * base.totals.pallets)
+
+
+@unittest.skipUnless(public_files("kreis4_5")[0].exists() and ROADS_FILE.exists(), "OSM caches missing")
+class PlanPriceSplitTest(unittest.TestCase):
+    """main.Routed: plan() (routes) + price() (cost) == run(); cache_only never solves.
+
+    Same 60-customer slice as RoutedIntegrationTest, routes cached in a temporary folder.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from main import Routed  # main.py sits in Prototype/, the folder the tests run from
+        cls.tmp = Path(tempfile.mkdtemp())
+        params = {**PARAMS, "solver_solution_limit": 60, "solver_time_limit_s": 10}
+        cls.rt = Routed(params, VEHICLES, Scenario(), "kreis4_5", 10)
+        cls.rt.customers = cls.rt.customers[:60]
+        cls.patch = mock.patch("main.plan_last_mile", functools.partial(plan_last_mile, cache_dir=cls.tmp))
+        cls.patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch.stop()
+
+    def test_plan_plus_price_equals_run(self):
+        r_run, _, dist_run = self.rt.run(drop_scale=1)
+        plan, ov, sc = self.rt.plan(drop_scale=1)
+        r, dist = self.rt.price(plan, ov, sc)
+        self.assertAlmostEqual(r.cst_cost, r_run.cst_cost, places=9)
+        self.assertAlmostEqual(r.road_cost, r_run.road_cost, places=9)
+        self.assertAlmostEqual(r.m_max, r_run.m_max, places=9)
+        self.assertEqual(dist, dist_run)
+
+    def test_price_levers_do_not_touch_routes(self):
+        plan, ov, sc = self.rt.plan(drop_scale=1)
+        a, _ = self.rt.price(plan, ov, sc, main_haul_price_chf_eup=10)
+        b, _ = self.rt.price(plan, ov, sc, main_haul_price_chf_eup=25)
+        self.assertAlmostEqual(b.cst_cost - a.cst_cost, 15, places=9)
+        self.assertAlmostEqual(a.m_max, b.m_max, places=9)  # M_max does not depend on M
+        self.assertEqual(a.road_cost, b.road_cost)
+        dearer, _ = self.rt.price(plan, ov, sc, wage_factor=1.2)
+        self.assertGreater(dearer.cst_cost, a.cst_cost)
+        self.assertEqual(plan.totals, self.rt.plan(drop_scale=1)[0].totals)  # routes unchanged
+
+    def test_cache_only_raises_on_miss_and_reads_hits(self):
+        with self.assertRaises(NotCached):
+            self.rt.plan(drop_scale=2, cache_only=True)  # never solved in this temp cache
+        solved, _, _ = self.rt.plan(drop_scale=2)
+        cached, _, _ = self.rt.plan(drop_scale=2, cache_only=True)
+        self.assertTrue(cached.cached)
+        self.assertEqual([t.stops for t in cached.tours], [t.stops for t in solved.tours])
+
+    def test_cache_only_never_solves_or_writes(self):
+        empty = Path(tempfile.mkdtemp())
+        with self.assertRaises(NotCached):
+            plan_last_mile(PARAMS, VEHICLES[VAN], self.rt.customers, load_categories(), cache_dir=empty,
+                           cache_only=True)
+        self.assertEqual(list(empty.iterdir()), [])
+        self.assertTrue(issubclass(NotCached, InputError))  # callers that catch InputError stay safe
 
 
 if __name__ == "__main__":
