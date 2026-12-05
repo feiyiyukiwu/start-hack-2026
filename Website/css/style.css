@@ -39,7 +39,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------------- top bar */
 .topbar {
-  position: sticky; top: 0; z-index: 1000; display: flex; align-items: center; gap: 24px;
+  position: sticky; top: 0; z-index: 2000; display: flex; align-items: center; gap: 24px;
   padding: 12px 32px; background: rgba(11, 18, 32, .86); backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
@@ -119,6 +119,7 @@ input[type=search], input[type=number], input[type=text], select {
   padding: 7px 10px; font: inherit; font-size: 14px; outline: none;
 }
 input:focus, select:focus { border-color: var(--mint); }
+input[type=checkbox] { accent-color: var(--mint); }
 input[type=search] { width: 240px; }
 .seg { display: inline-flex; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 11px; padding: 3px; }
 .seg button { border: 0; background: transparent; padding: 7px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 13.5px; }
@@ -128,7 +129,8 @@ input[type=search] { width: 240px; }
 /* ---------------- map */
 .map-wrap { position: relative; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); height: min(68vh, 680px); min-height: 460px; }
 #map { position: absolute; inset: 0; background: #0a111d; }
-.leaflet-container { font-family: var(--sans); }
+.leaflet-container { font-family: var(--sans); background: #0a111d; }
+.dark-tiles { filter: invert(1) hue-rotate(195deg) brightness(.78) contrast(.92) saturate(.35); }
 .leaflet-control-attribution { background: rgba(11, 18, 32, .7) !important; color: var(--dim) !important; }
 .leaflet-control-attribution a { color: var(--muted) !important; }
 .leaflet-bar a { background: var(--card-2) !important; color: var(--text) !important; border-color: var(--line) !important; }

@@ -253,7 +253,8 @@
       const dep = best ? bestDep : noWait;
       const sim = simulate(t.seq, dep) || simulate(t.seq, departEarliest);
       Object.assign(t, { depart: dep, arr: sim.arr, ret: sim.ret, wait: sim.wait, drive: sim.drive, km: sim.km });
-      t.serviceMin = t.seq.reduce((s, i2) => s + service[i2], 0);
+      t.svc = t.seq.map((i2) => service[i2]);
+      t.serviceMin = t.svc.reduce((s, x) => s + x, 0);
       if (best) { best.tours.push(i); best.end = t.ret; t.shift = shifts.indexOf(best); }
       else { shifts.push({ tours: [i], start: dep - t.loadMin, end: t.ret }); t.shift = shifts.length - 1; }
     }

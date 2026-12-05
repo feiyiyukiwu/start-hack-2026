@@ -12,19 +12,26 @@ $types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; char
 try {
     while ($listener.IsListening) {
         $ctx = $listener.GetContext()
-        $rel = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath.TrimStart('/'))
-        if (-not $rel) { $rel = 'index.html' }
-        $path = [IO.Path]::GetFullPath((Join-Path $root $rel))
-        $res = $ctx.Response
-        if ($path.StartsWith($root) -and (Test-Path $path -PathType Leaf)) {
-            $bytes = [IO.File]::ReadAllBytes($path)
-            $ext = [IO.Path]::GetExtension($path).ToLower()
-            $res.ContentType = if ($types[$ext]) { $types[$ext] } else { 'application/octet-stream' }
-            $res.Headers.Add('Cache-Control', 'no-store')
-            $res.OutputStream.Write($bytes, 0, $bytes.Length)
-        } else {
-            $res.StatusCode = 404
+        # one bad request (HEAD, aborted connection, ...) must never stop the server
+        try {
+            $rel = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath.TrimStart('/'))
+            if (-not $rel) { $rel = 'index.html' }
+            $path = [IO.Path]::GetFullPath((Join-Path $root $rel))
+            $res = $ctx.Response
+            if ($path.StartsWith($root) -and (Test-Path $path -PathType Leaf)) {
+                $bytes = [IO.File]::ReadAllBytes($path)
+                $ext = [IO.Path]::GetExtension($path).ToLower()
+                $res.ContentType = if ($types[$ext]) { $types[$ext] } else { 'application/octet-stream' }
+                $res.Headers.Add('Cache-Control', 'no-store')
+                $res.ContentLength64 = $bytes.Length
+                if ($ctx.Request.HttpMethod -ne 'HEAD') { $res.OutputStream.Write($bytes, 0, $bytes.Length) }
+            } else {
+                $res.StatusCode = 404
+            }
+        } catch {
+            Write-Output "Request failed: $($_.Exception.Message)"
+        } finally {
+            try { $ctx.Response.Close() } catch { }
         }
-        $res.Close()
     }
 } finally { $listener.Stop() }
