@@ -95,3 +95,47 @@ Then read `Prototype/data/regulations/unmatched.json` for new rules to match. If
 - `bash Website/tools/run-regs-tests.sh`: headless on macOS (JavaScriptCore), includes the hidden Kreis 1 data. Scenarios A (time), B (vehicle), C (routing), D (district), E (legs), F (night/Sunday/windows), G (uncertainty), H (full plan).
 - `Website/tests-regulations.html`: the same tests in a browser (Kreis 4/5 only).
 - `python3 -m unittest discover tests` in `Prototype/`: importer tests.
+
+## Integrated operating-law and scenario layer
+
+This branch is based on Linya’s existing route engine and leaves its workbook rules,
+Kreis 4/5 geometry, UI address checks, bundling and route audit in place. It does
+not merge in the older independent policy route evaluator.
+
+- Current law: the BAZG tariff (https://www.bazg.admin.ch/de/lsva-berechnung) is
+  CHF 0.0326/t-km for Euro 0–V, CHF 0.0239/t-km for Euro VI; model unknown diesel
+  uses the higher tariff pending the registration certificate. Zero-emission
+  trucks are exempt in the current baseline (https://www.bazg.admin.ch/de/faq-lsva).
+  LSVA uses registered maximum gross weight and actual model kilometres, not
+  delivered pallet weight. Vehicle type nominal weights are assumptions until
+  confirmed; charging device / Swiss mileage records are still operator tasks.
+- Road access permits are declarations per side and vehicle group, not transferable
+  blanket exemptions. Confirm each vehicle, shipment, date, road and movement.
+  No automatic food exemption is granted without manifests and eligibility of
+  each movement (including the return); proposed PM012 is not used.
+- The same route engine enforces the federal driving interval on each entire
+  tour and checks local street passages. Current HGV night hours are fixed by
+  law (https://www.astra.admin.ch/de/sonntags-und-nachtfahrten). Work authorization
+  is a separate declaration; absence of night authorization uses 06:00–23:00
+  only, and Sunday/holiday work is excluded unless declared. Shift scheduling
+  is conservative: at most 6 hours continuous work, HGV drive at most 4.5 hours
+  per tour, 9 per shift, 45 minutes between tours. It is not a complete ARV
+  roster, and individual rest, weekly limits and authorization need evidence.
+- Employment supplements: regular night work 10% paid time equivalent, temporary
+  night work 25%, temporary Sunday/holiday work 50%, where applicable; estimated
+  labour cost using the CST staff rate. See https://www.seco.admin.ch/de/nacht-und-sonntagsarbeit
+  and https://www.seco.admin.ch/de/arbeits-und-ruhezeiten. Commercial off-hours
+  charges are separate; the adjustable duplicate statutory premium is removed.
+  Confirm actual hub staff hours, applicable legal regime, replacement rest.
+- Direct city routing uses the edge hub as proxy entry and adds model round-trip
+  trunk km and time; the actual external depot route and feeder/hub streets are
+  not available. No unmodelled feeder LSVA amount is invented. Full-demand
+  comparisons and verdicts are withheld until the missing real-world evidence
+  and complete service are established. Formula-only costs remain estimates.
+- Alternative selection checks accessible round-trip paths before choosing a
+  cheaper type; the test district recovers Akaraka, Bernerhof and roots with
+  cargo bikes. Clube Social Summergarte stays in demand pending a confirmed
+  connection within the workbook's 60 m matching criterion.
+- Hypotheticals are independent reruns with an isolated rule context/cache key:
+  diesel multiplier, electric-HGV tariff, federal night driving hours and CST
+  per-pallet support. No actual-law setting or current plan is overwritten.

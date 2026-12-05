@@ -164,6 +164,11 @@
    */
   function evalRule(r, p, ctx, t, where) {
     const I = index(), k = I.kinds.get(r.id);
+    if (ctx && ctx.permitsByVehicle) ctx = Object.assign({}, ctx, { permits: ctx.permitsByVehicle[p.name] || [] });
+    if (ctx && ctx.hypothetical && r.id === "RL042") {
+      const h = ctx.hypothetical;
+      r = Object.assign({}, r, { from_min: h.nightStart, until_min: h.nightEnd, conservative_until_min: null, day_windows: null });
+    }
     if (!k || k.ignore || k.exemption) return null;
     const cm = classMatch(r.vehicle_class, p);
     if (cm === false) return null;
@@ -283,7 +288,7 @@
   }
 
   function boundaries(dest, vehicle, ctx) {
-    const cuts = new Set([0, 1440]);
+    const cuts = new Set([0, 1440, ...(ctx?.hypothetical ? [ctx.hypothetical.nightStart, ctx.hypothetical.nightEnd] : [])]);
     const p = profile(vehicle);
     for (const { r } of destinationRules(dest)) {
       if (!IDX.kinds.get(r.id).time && !IDX.kinds.get(r.id).destOnly && !IDX.kinds.get(r.id).noLoading) continue;
@@ -336,13 +341,24 @@
    * binds the vehicle anywhere in the city (national bans, zone bans whose perimeter is unknown). `from` = wished start.
    * Returns { minute, reasons[], none: true if there is no usable time at all that day }.
    */
+  function nationalDrivingAllowed(vehicle, ctx, from, to) {
+    const p = profile(vehicle), I = index();
+    if (!I || !p.known || from < 0 || to > 1440 || to < from) return false;
+    const national = I.network.filter(r => I.kinds.get(r.id).time);
+    const cuts = [from, Math.max(from, to - .00001), ...national.flatMap(r => [r.from_min, r.until_min, r.conservative_until_min]),
+      ...(ctx?.hypothetical ? [ctx.hypothetical.nightStart,ctx.hypothetical.nightEnd] : [])].filter(t=>t>=from && t<to);
+    return cuts.every(t => national.every(r => {
+      const e = evalRule(r, p, ctx, t, {});
+      return !e || e.status === OK || (e.status === COND && e.permit?.held.length);
+    }));
+  }
   function earliestStart(vehicle, ctx, kreis, from) {
     const I = index();
     if (!I) return { minute: from, reasons: [], none: false, adjusted: false };
     ctx = Object.assign({ day: 1, holiday: false, permits: [] }, ctx || {});
     const dest = { kreis: Array.isArray(kreis) ? null : kreis, lat: undefined, edges: [] };
     const p = profile(vehicle);
-    const cuts = new Set([0, 1440, from]);
+    const cuts = new Set([0, 1440, from, ...(ctx?.hypothetical ? [ctx.hypothetical.nightStart, ctx.hypothetical.nightEnd] : [])]);
     const rules = [];
     for (const r of I.R.rules) {
       const k = I.kinds.get(r.id);
@@ -394,7 +410,7 @@
         if (k.destOnly) { if (classMatch(r.vehicle_class, p) === true) destOnly[ei] = 1; continue; }
         if (k.limit) {
           const ev = evalRule(r, p, ctx, 720, { edge: ei });
-          if (ev && ev.status === INF) closed[ei] = 1;
+          if (ev && (ev.status === INF || (ev.status === COND && !ev.permit?.held.length))) closed[ei] = 1;
           else if (ev && ev.status === VER) { if (!timed.has(ei)) timed.set(ei, []); timed.get(ei).push({ rule: r, aligned }); }
           continue;
         }
@@ -470,7 +486,7 @@
 
   root.CSTRegs = {
     STATUS: { OK, COND, VER, INF }, LABEL, RANK, DAYNAMES, DELIVERY_DIST_M,
-    ready: () => !!index(), data, profile, kindOf, windowActive, evalRule, assess, intervals, legalWindow, earliestStart,
+    ready: () => !!index(), nationalDrivingAllowed, data, profile, kindOf, windowActive, evalRule, assess, intervals, legalWindow, earliestStart,
     edgeTable, audit, arcProfile, SLOT_MIN, SLOTS, eligibility, explain, hhmm, worse, destinationRules, permitsOffered,
     permits: () => (index() ? index().R.permits : []),
   };
