@@ -31,7 +31,36 @@
     "lm_start_h", "ebike_own_cost_chf_h", "switch_congestion", "switch_fuel", "switch_offhours",
     "switch_chilled", "service_surcharge_chf_per_shipment", "capacity_rounding_step_eup",
     "cooling_kwh_per_m2_y", "cooling_at_consolidation_hub", "cooling_at_distribution_hub",
+    "co2_electricity_kg_kwh", "co2_diesel_kg_per_l", "funicular_kwh_per_eup_km",
   ];
+
+  // Emission inputs per vehicle: [method, energy parameter, production parameter] (port of CO2_INPUTS in costmodel.py).
+  // "cst" = life-cycle factor straight from the CST data pack (mobitool); otherwise energy/km x factor + production/km.
+  const CO2_INPUTS = {
+    "Delivery van 3.5 t, diesel": ["cst", "co2_van_diesel_kg_km", null],
+    "Delivery van 3.5 t, electric": ["electric", "kwh_km_van_electric", "production_co2_kg_km_van_electric"],
+    "E-truck 7.5 t, electric": ["electric", "kwh_km_etruck_7_5t", "production_co2_kg_km_etruck_7_5t"],
+    "Truck 18 t, diesel": ["diesel", "diesel_l_km_truck_18t", "production_co2_kg_km_truck_18t_diesel"],
+    "Truck 18 t, electric": ["electric", "kwh_km_truck_18t_electric", "production_co2_kg_km_truck_18t_electric"],
+    "Semi-trailer 40 t, diesel": ["diesel", "diesel_l_km_semi_40t", "production_co2_kg_km_semi_40t_diesel"],
+    "Semi-trailer 40 t, electric": ["electric", "kwh_km_semi_40t_electric", "production_co2_kg_km_semi_40t_electric"],
+    [E_CARGO_BIKE]: ["electric", "kwh_km_ecargo_bike", "production_co2_kg_km_ecargo_bike"],
+  };
+
+  /** Life-cycle kg CO2-eq per vehicle-km; throws InputError for an unknown vehicle or a missing input. */
+  function vehicleCo2KgKm(P, name) {
+    const spec = CO2_INPUTS[name];
+    if (!spec) throw new InputError(`no emission inputs for vehicle '${name}'`);
+    const [method, energy, production] = spec;
+    for (const n of [energy, production]) {
+      if (n && !(typeof P[n] === "number" && isFinite(P[n]))) throw new InputError("missing parameter " + n);
+    }
+    if (method === "cst") return P[energy];
+    const perUnit = method === "electric" ? P.co2_electricity_kg_kwh : P.co2_diesel_kg_per_l;
+    return P[energy] * perUnit + P[production];
+  }
+  const CO2_NAMES = new Set(["co2_electricity_kg_kwh", "co2_diesel_kg_per_l", "funicular_kwh_per_eup_km",
+    ...Object.values(CO2_INPUTS).flatMap((s) => s.slice(1).filter(Boolean))]);
 
   const MIX = ["groceries_ambient", "groceries_chilled", "gastronomy", "electronics"];
 
@@ -79,6 +108,7 @@
     need(P.funicular_speed_kmh > 0, "funicular_speed_kmh must be > 0");
     need(averageWeightKg(P) > 0, "average weight per EUP must be > 0");
     need(P.share_groceries_chilled >= 0 && P.share_groceries_chilled <= 1, "share_groceries_chilled must be between 0 and 1");
+    for (const n of CO2_NAMES) if (n in P) need(P[n] >= 0 && isFinite(P[n]), n + " must be >= 0");
     need(sc.hub_location === "Inner city" || sc.hub_location === "City edge", "hub_location must be 'Inner city' or 'City edge'");
     for (const [label, name] of [["road", sc.road_vehicle], ["last-mile", sc.lm_vehicle]]) {
       const v = vehicles[name];
@@ -349,6 +379,24 @@
       "Road meets pre-07:00 window": road_last <= deadline ? "OK" : "Misses 07:00",
       "Funicular capacity": total_eup / g("eup_per_container") <= g("funicular_capacity_containers_day") ? "OK" : "Exceeds system capacity",
     };
+    // ---- emissions, kg CO2-eq per EUP (life cycle; CST factors where the data pack has them)
+    const elec = g("co2_electricity_kg_kwh");
+    const road_km_pp = km_road / eup_road;
+    const cool_cons_kwh = g("cooling_at_consolidation_hub") * g("hub_m2_per_eup_day") * chilled * g("cooling_kwh_per_m2_y") / days;
+    const cool_dist_kwh = g("cooling_at_distribution_hub") * hub_area * chilled * g("cooling_kwh_per_m2_y") / (total_eup * days);
+    const road_co2_breakdown = {
+      "Consolidation hub cooling": cool_cons_kwh * elec,
+      "Road truck": road_km_pp * vehicleCo2KgKm(P, rv.name),
+    };
+    const cst_co2_breakdown = {
+      "Consolidation hub cooling": cool_cons_kwh * elec,
+      "Funicular main haul": g("funicular_distance_km") * g("funicular_kwh_per_eup_km") * elec,
+      "Distribution hub cooling": cool_dist_kwh * elec,
+      "Last-mile vehicle": lm_km_pp * vehicleCo2KgKm(P, lv.name),
+    };
+    const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+    const road_co2 = sum(road_co2_breakdown), cst_co2 = sum(cst_co2_breakdown);
+
     const steps_total = g("handling_steps_cst_consolidation") + g("unload_container_factor") + g("handling_steps_cst_distribution");
 
     const road_breakdown = {
@@ -386,6 +434,10 @@
       lm_capacity_eup: q_lm, avg_weight_kg: avg_weight,
       lm_km_per_pallet: lm_km_pp, lm_vehicle_min_per_pallet: lm_min_pp,
       lastmile_mode: lastmile ? "routed" : "formula", road_windows,
+      road_co2_kg: road_co2, cst_co2_kg: cst_co2, road_co2_breakdown, cst_co2_breakdown,
+      co2_saving_pct: road_co2 ? (road_co2 - cst_co2) / road_co2 : 0,
+      annual_co2_saving_t: (road_co2 - cst_co2) * total_eup * days / 1000,
+      road_km_per_pallet: road_km_pp,
       // extra detail for the operations view
       detail: {
         drop_cst, drop_road, dstop_cst, dstop_road, n_road, n_lm, eup_road, q_road, h_road, h_lm, lm_start,
@@ -400,5 +452,5 @@
     return result;
   }
 
-  window.CSTModel = { evaluate, nightOverlapH, averageWeightKg, REQUIRED_PARAMS, E_CARGO_BIKE };
+  window.CSTModel = { evaluate, vehicleCo2KgKm, CO2_INPUTS, nightOverlapH, averageWeightKg, REQUIRED_PARAMS, E_CARGO_BIKE };
 })();

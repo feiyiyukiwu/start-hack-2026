@@ -72,6 +72,11 @@
   truthy("volume 0 -> readable error", run({ daily_volume_per_shipper: 0 }).ok === false);
   const two = run({ drop_size_eup: -1, vehicle_utilisation: 5 });
   truthy("several problems together", !two.ok && two.errors.join().includes("drop_size_eup") && two.errors.join().includes("vehicle_utilisation"));
+  near("road CO2 kg/pallet", r.road_co2_kg, 7.38); near("CST CO2 kg/pallet", r.cst_co2_kg, 0.116, 0.0006);
+  near("CO2 funicular", r.cst_co2_breakdown["Funicular main haul"], 50 * 0.03 * 0.017, 1e-9);
+  near("CST CO2 breakdown sums", Object.values(r.cst_co2_breakdown).reduce((a, b) => a + b), r.cst_co2_kg, 1e-9);
+  truthy("negative CO2 factor is an error", run({ co2_electricity_kg_kwh: -1 }).ok === false);
+  truthy("every vehicle has emission inputs", Object.keys(CST_DATA.vehicles).every((v) => v in CSTModel.CO2_INPUTS));
   truthy("unknown vehicle", run({}, { lm_vehicle: "Hovercraft" }).ok === false);
   truthy("unknown hub", run({}, { hub_location: "Moon" }).ok === false);
   truthy("NaN input", run({ drop_size_eup: NaN }).ok === false);

@@ -54,7 +54,22 @@ REQUIRED_PARAMS = (
     "lm_start_h", "ebike_own_cost_chf_h", "switch_congestion", "switch_fuel", "switch_offhours",
     "switch_chilled", "service_surcharge_chf_per_shipment", "capacity_rounding_step_eup",
     "cooling_kwh_per_m2_y", "cooling_at_consolidation_hub", "cooling_at_distribution_hub",
+    "co2_electricity_kg_kwh", "co2_diesel_kg_per_l", "funicular_kwh_per_eup_km",
 )
+
+# Emission inputs per vehicle: (method, energy parameter, production parameter).
+# "cst" = life-cycle factor straight from the CST data pack (mobitool); otherwise
+# energy per km x energy factor + vehicle production per km (our assumptions).
+CO2_INPUTS = {
+    "Delivery van 3.5 t, diesel": ("cst", "co2_van_diesel_kg_km", None),
+    "Delivery van 3.5 t, electric": ("electric", "kwh_km_van_electric", "production_co2_kg_km_van_electric"),
+    "E-truck 7.5 t, electric": ("electric", "kwh_km_etruck_7_5t", "production_co2_kg_km_etruck_7_5t"),
+    "Truck 18 t, diesel": ("diesel", "diesel_l_km_truck_18t", "production_co2_kg_km_truck_18t_diesel"),
+    "Truck 18 t, electric": ("electric", "kwh_km_truck_18t_electric", "production_co2_kg_km_truck_18t_electric"),
+    "Semi-trailer 40 t, diesel": ("diesel", "diesel_l_km_semi_40t", "production_co2_kg_km_semi_40t_diesel"),
+    "Semi-trailer 40 t, electric": ("electric", "kwh_km_semi_40t_electric", "production_co2_kg_km_semi_40t_electric"),
+    E_CARGO_BIKE: ("electric", "kwh_km_ecargo_bike", "production_co2_kg_km_ecargo_bike"),
+}
 
 
 @dataclass
@@ -98,6 +113,28 @@ class Result:
     lm_vehicle_min_per_pallet: float = 0.0
     lastmile_mode: str = "formula"
     road_windows: Optional[dict] = None  # routed mode: road deliveries vs customer windows
+    # emissions, kg CO2-eq per EUP (life cycle)
+    road_co2_kg: float = 0.0
+    cst_co2_kg: float = 0.0
+    road_co2_breakdown: Dict[str, float] = field(default_factory=dict)
+    cst_co2_breakdown: Dict[str, float] = field(default_factory=dict)
+    co2_saving_pct: float = 0.0  # + = CST emits less
+    annual_co2_saving_t: float = 0.0
+    road_km_per_pallet: float = 0.0
+
+
+def vehicle_co2_kg_km(P: Mapping[str, float], name: str) -> float:
+    """Life-cycle kg CO2-eq per vehicle-km. Raises InputError for an unknown vehicle or a missing input."""
+    if name not in CO2_INPUTS:
+        raise InputError(f"no emission inputs for vehicle {name!r} (add it to CO2_INPUTS)")
+    method, energy, production = CO2_INPUTS[name]
+    for n in (energy, production):
+        if n is not None and n not in P:
+            raise InputError(f"missing parameter {n}")
+    if method == "cst":
+        return P[energy]
+    per_unit = P["co2_electricity_kg_kwh"] if method == "electric" else P["co2_diesel_kg_per_l"]
+    return P[energy] * per_unit + P[production]
 
 
 def average_weight_kg(P: Mapping[str, float]) -> float:
@@ -159,6 +196,11 @@ def _check_inputs(P: Mapping[str, float], vehicles: Mapping[str, Vehicle], sc: S
                                       ("share_electronics", "weight_kg_electronics"))) > 0,
          "average weight per EUP must be > 0")
     need(0 <= P["share_groceries_chilled"] <= 1, "share_groceries_chilled must be between 0 and 1")
+    co2_names = {n for spec in CO2_INPUTS.values() for n in spec[1:] if n}
+    co2_names |= {"co2_electricity_kg_kwh", "co2_diesel_kg_per_l", "funicular_kwh_per_eup_km"}
+    for n in sorted(co2_names):
+        if n in P:
+            need(P[n] >= 0 and math.isfinite(P[n]), f"{n} must be >= 0")
     need(sc.hub_location in ("Inner city", "City edge"), "hub_location must be 'Inner city' or 'City edge'")
     for label, name in (("road", sc.road_vehicle), ("last-mile", sc.lm_vehicle)):
         v = vehicles.get(name)
@@ -444,6 +486,23 @@ def evaluate(params: Mapping[str, float], vehicles: Mapping[str, Vehicle],
         "funicular capacity": ("OK" if total_eup / g("eup_per_container") <= g("funicular_capacity_containers_day")
                                else "Exceeds system capacity"),
     }
+    # ---- emissions, kg CO2-eq per EUP (life cycle; CST factors where the data pack has them)
+    elec = g("co2_electricity_kg_kwh")
+    road_km_pp = km_road / eup_road
+    cool_cons_kwh = g("cooling_at_consolidation_hub") * g("hub_m2_per_eup_day") * chilled * g("cooling_kwh_per_m2_y") / days
+    cool_dist_kwh = g("cooling_at_distribution_hub") * hub_area * chilled * g("cooling_kwh_per_m2_y") / (total_eup * days)
+    co2_road = {
+        "Consolidation hub cooling": cool_cons_kwh * elec,
+        "Road truck": road_km_pp * vehicle_co2_kg_km(P, rv.name),
+    }
+    co2_cst = {
+        "Consolidation hub cooling": cool_cons_kwh * elec,
+        "Funicular main haul": g("funicular_distance_km") * g("funicular_kwh_per_eup_km") * elec,
+        "Distribution hub cooling": cool_dist_kwh * elec,
+        "Last-mile vehicle": lm_km_pp * vehicle_co2_kg_km(P, lv.name),
+    }
+    road_co2, cst_co2 = sum(co2_road.values()), sum(co2_cst.values())
+
     steps_total = g("handling_steps_cst_consolidation") + g("unload_container_factor") + g("handling_steps_cst_distribution")
 
     return Result(
@@ -481,4 +540,8 @@ def evaluate(params: Mapping[str, float], vehicles: Mapping[str, Vehicle],
         lm_capacity_eup=q_lm, avg_weight_kg=avg_weight,
         lm_km_per_pallet=lm_km_pp, lm_vehicle_min_per_pallet=lm_min_pp,
         lastmile_mode="formula" if lastmile is None else "routed", road_windows=road_windows,
+        road_co2_kg=road_co2, cst_co2_kg=cst_co2, road_co2_breakdown=co2_road, cst_co2_breakdown=co2_cst,
+        co2_saving_pct=(road_co2 - cst_co2) / road_co2 if road_co2 else 0.0,
+        annual_co2_saving_t=(road_co2 - cst_co2) * total_eup * days / 1000,
+        road_km_per_pallet=road_km_pp,
     )

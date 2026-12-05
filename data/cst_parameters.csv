@@ -20,3 +20,5 @@ road_main_distance_km,50,km,"CST data pack, copied in team sheet 'CST vs Road TC
 electricity_price_chf_kwh,0.5,CHF/kWh,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data H (e-truck energy basis)",we apply this price to hub cooling; our choice
 offhours_deadline_h,7,clock h,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (Citytrans rule)",off-hours surcharge before 07:00; also the delivery deadline
 hgv_night_ban_end_h,5,clock h,"CST data pack, copied in team sheet 'CST vs Road TCO Model', tab Source_Data B (rules)",HGV > 3.5 t banned 22:00-05:00
+co2_van_diesel_kg_km,0.38,kg CO2-eq per vehicle-km,"CST data pack, sheet 8_Staff_Emissions B (mobitool v3.0, Sacchi & Bauer, PSI 2023)","life cycle; delivery van < 3.5 t, petrol/diesel"
+co2_electricity_kg_kwh,0.017,kg CO2-eq per kWh,"CST data pack, sheet 8_Staff_Emissions B (ewz electricity disclosure 2022)","City of Zurich supply mix; we apply it to electric vehicles, the funicular and hub cooling"

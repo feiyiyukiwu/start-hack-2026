@@ -119,5 +119,37 @@ class OddInputTest(unittest.TestCase):
         self.assertEqual(VEHICLES["E-cargo bike"].payload_t, 0.25)  # assumption
 
 
+class EmissionsTest(unittest.TestCase):
+    """kg CO2-eq per pallet; the expected values follow from the parameter files by hand."""
+
+    def test_vehicle_factors(self):
+        from src.costmodel import CO2_INPUTS, vehicle_co2_kg_km
+        self.assertEqual(vehicle_co2_kg_km(PARAMS, "Delivery van 3.5 t, diesel"), 0.38)  # CST, mobitool
+        self.assertAlmostEqual(vehicle_co2_kg_km(PARAMS, "Truck 18 t, diesel"), 0.25 * 3.24 + 0.12, places=9)
+        self.assertAlmostEqual(vehicle_co2_kg_km(PARAMS, "Delivery van 3.5 t, electric"), 0.25 * 0.017 + 0.1, places=9)
+        self.assertEqual(set(CO2_INPUTS), set(VEHICLES))  # every vehicle has emission inputs
+
+    def test_base_case(self):
+        r = run()
+        self.assertAlmostEqual(sum(r.road_co2_breakdown.values()), r.road_co2_kg, places=9)
+        self.assertAlmostEqual(sum(r.cst_co2_breakdown.values()), r.cst_co2_kg, places=9)
+        self.assertAlmostEqual(r.road_co2_breakdown["Road truck"], r.road_km_per_pallet * (0.25 * 3.24 + 0.12), places=9)
+        self.assertAlmostEqual(r.cst_co2_breakdown["Funicular main haul"], 50 * 0.03 * 0.017, places=9)
+        self.assertAlmostEqual(r.road_co2_kg, 7.38, delta=0.006)
+        self.assertAlmostEqual(r.cst_co2_kg, 0.116, delta=0.0006)
+        self.assertGreater(r.co2_saving_pct, 0.9)
+
+    def test_levers_move_emissions(self):
+        base = run()
+        self.assertGreater(run(lm_vehicle="Delivery van 3.5 t, diesel").cst_co2_kg, base.cst_co2_kg)
+        self.assertGreater(run({"co2_electricity_kg_kwh": 0.4}).cst_co2_kg, base.cst_co2_kg)  # EU grid mix
+        self.assertEqual(run({"main_haul_price_chf_eup": 99}).cst_co2_kg, base.cst_co2_kg)  # price is not energy
+
+    def test_negative_factor_is_a_readable_error(self):
+        with self.assertRaises(InputError) as cm:
+            run({"co2_electricity_kg_kwh": -1})
+        self.assertIn("co2_electricity_kg_kwh", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
