@@ -139,3 +139,13 @@ not merge in the older independent policy route evaluator.
 - Hypotheticals are independent reruns with an isolated rule context/cache key:
   diesel multiplier, electric-HGV tariff, federal night driving hours and CST
   per-pallet support. No actual-law setting or current plan is overwritten.
+
+The expanded hypothetical scenario additionally supports a common diesel tariff,
+Sunday/holiday driving relaxation, electric HGV night relaxation, urban
+zero-emission and weight restrictions, citywide driving windows, motor entry
+fees, curbside fees, diesel urban mileage fees, and assumed diesel CO₂ charges.
+Urban time windows are conservatively enforced over the complete model tour
+(including the Direct trunk). Work authorization and current street rules
+remain unchanged. Routed km, tours and stops drive the hypothetical charges;
+fallback formula estimates are flagged. All scenario controls reset to the
+baseline defaults and no customers are deleted.

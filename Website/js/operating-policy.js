@@ -10,12 +10,13 @@
     const p = g.CSTRegs.profile(v);
     if (!p.known || p.gvw_t <= 3.5 || p.bike) return 0;
     if (p.electric) return future ? num(future.electricRate) : 0;
+    if(future?.absoluteDiesel)return num(future.dieselRate);
     return ((euro(v,policy,side) === "VI") ? .0239 : .0326) * (future ? num(future.dieselFactor) : 1);
   }
   const perKm = (v, policy, future, side) => rate(v, policy, future, side) * (g.CSTRegs.profile(v).gvw_t || 0);
   function ctxFor(reg, policy, side, future) {
     return { day: reg.day, holiday: !!reg.holiday, permits: [], permitsByVehicle: settings(policy, side).permits,
-      ...(future ? { hypothetical: { nightEnd: future.nightEnd * 60, nightStart: future.nightStart * 60 } } : {}) };
+      ...(future ? { hypothetical: { nightEnd: future.nightEnd * 60, nightStart: future.nightStart * 60, sunday: !!future.sunday, electricNight: !!future.electricNight, zeroEmission: !!future.zeroEmission, maxWeight: future.weightLimit ? future.maxWeight : null, urbanStart: future.urbanWindow ? future.urbanStart*60 : null, urbanEnd: future.urbanWindow ? future.urbanEnd*60 : null } } : {}) };
   }
   function groups(plan) {
     if (!plan || !plan.ok) return [];
@@ -90,6 +91,16 @@
     }
     if (future) {
       for (const lines of [roadLines,cstLines]) {lines["LSVA (scenario)"]=lines["LSVA (current statutory rate)"];delete lines["LSVA (current statutory rate)"];}
+      const fee = (lines, side, v, km, urbanKm, tours, stops, denominator) => {
+        const profile=g.CSTRegs.profile(v);
+        const add=(k,x)=>lines[k]=(lines[k]||0)+x/denominator;
+        add("Urban entry fee",profile.bike?0:tours*num(future.entryFee)*num(side==="direct"?future.directEntries:future.cstEntries));
+        add("Curbside fee",stops*num(future.curbFee));
+        add("Urban diesel mileage fee",v.diesel?urbanKm*num(future.dieselKmFee):0);
+        add("Additional diesel CO₂ fee",v.diesel?km*num(side==="direct"?future.directCo2:future.cstCo2)*num(future.carbonPrice)/1000:0);
+      };
+      fee(roadLines,"direct",rv,roadKm,directPlan?.ok?directPlan.totals.km:roadKm*num(future.directUrbanPct)/100,r.road_tours_per_day,directPlan?.ok?directPlan.totals.stops:r.road_tours_per_day*r.detail.n_road,roadDenom);
+      for(const {vehicle,totals:t} of parts) fee(cstLines,"cst",vehicle,t.km,t.km,t.tours??r.lm_tours_per_day,t.stops??r.stops_per_day_cst,denom);
       cstLines["Hypothetical CST support"]=-num(future.subsidy);
     }
     Object.assign(r.road_breakdown,roadLines);Object.assign(r.cst_breakdown,cstLines);

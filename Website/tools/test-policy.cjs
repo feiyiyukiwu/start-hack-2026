@@ -53,3 +53,19 @@ assert(r.policy.roadLines["LSVA (current statutory rate)"]>0);assert(Math.abs(hy
 assert(hyp.road_cost>r.road_cost);assert.equal(JSON.stringify(policy),snapshot);
 for(const side of ["road","cst"])assert(Math.abs(r[side+"_cost"]-Object.values(r[side+"_breakdown"]).reduce((a,b)=>a+b,0))<1e-8);
 console.log("Policy regression tests passed. CST scheduled",delivered,"of",plan.totals.volume_eup,"EUP; Direct scheduled",C.delivered(direct));
+
+const charged=calc({dieselFactor:1,electricRate:0,subsidy:0,nightEnd:5,nightStart:22,entryFee:5,directEntries:1,cstEntries:1,curbFee:2,carbonPrice:100,directCo2:1,cstCo2:1,dieselKmFee:0.2});
+assert(charged.policy.roadLines["Urban entry fee"]>0);
+assert(charged.policy.roadLines["Curbside fee"]>0);
+assert(charged.policy.roadLines["Additional diesel CO₂ fee"]>0);
+assert(charged.policy.roadLines["Urban diesel mileage fee"]>0);
+assert(charged.road_cost>r.road_cost);
+const z=C.ctxFor(reg,policy,"direct",{nightEnd:5,nightStart:22,zeroEmission:true});
+assert(!R.nationalDrivingAllowed(truck,z,420,480));
+assert(R.nationalDrivingAllowed(electric,z,420,480));
+const w=C.ctxFor(reg,policy,"direct",{nightEnd:5,nightStart:22,urbanWindow:true,urbanStart:8,urbanEnd:18});
+assert(!R.nationalDrivingAllowed(truck,w,420,480));
+assert(R.nationalDrivingAllowed(truck,w,480,540));
+assert(!R.nationalDrivingAllowed(truck,w,1020,1100));
+assert.equal(JSON.stringify(policy),snapshot);
+console.log("Expanded hypothetical tests passed.");
