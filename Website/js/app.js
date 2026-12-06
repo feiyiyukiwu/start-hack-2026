@@ -23,8 +23,27 @@
   function defaultMix() {
     return { on: false, streetRule: true, vehicles: ["Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
   }
+  /** Route optimiser (js/optimizer.js): on by default; which vehicle types it may use. Its parameters are the opt_* rows of
+   *  Website/data/assumptions.csv and live in state.P like every other input. */
+  const OPT_PARAMS = Object.keys(D.params).filter((k) => k.startsWith("opt_"));
+  function defaultOpt() {
+    return { on: true, vehicles: ["E-cargo bike", "Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
+  }
+  function cleanOpt(o) {
+    const d = defaultOpt(), x = Object.assign(d, clone(o || {}));
+    x.on = x.on !== false;
+    x.vehicles = (Array.isArray(x.vehicles) ? x.vehicles : d.vehicles).filter((n) => D.vehicles[n] && !n.startsWith("Semi"));
+    delete x.params; // older pages kept the optimiser parameters here: they are moved into P (legacyOptParams)
+    return x;
+  }
+  /** Optimiser parameter changes saved by older page versions under opt.params, as P entries. */
+  function legacyOptParams(o) {
+    const out = {};
+    if (o && o.params && typeof o.params === "object") for (const k of OPT_PARAMS) if (typeof o.params[k] === "number" && isFinite(o.params[k])) out[k] = o.params[k];
+    return out;
+  }
   const state = {
-    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(), custOff: {}, custKg: {},
+    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(), opt: defaultOpt(), custOff: {}, custKg: {},
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
     // regulation layer: planning day (0 = Monday), public holiday flag and the permits recorded as valid (workbook permit IDs)
     reg: { enabled: true, day: 1, holiday: false, permits: [], pick: null }, policy: window.CSTPolicy.defaults(),
@@ -61,7 +80,7 @@
   let curPage = 0, nextPageId = 2, confirmDelete = null, renaming = false, saveTimer = null;
 
   function snapshot() {
-    return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, enabled: state.enabled, custOff: state.custOff, custKg: state.custKg,
+    return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, opt: state.opt, enabled: state.enabled, custOff: state.custOff, custKg: state.custKg,
       cats: state.cats, reg: state.reg, policy: state.policy, wtp: { offered: wtp.offered, payers: wtp.payers, streams: wtp.streams }, notes: extraNotes });
   }
   function syncChips() {
@@ -81,7 +100,7 @@
     box.querySelectorAll("input[data-k]").forEach((i) => { i.value = wtp.streams[+i.dataset.k].chf_per_pallet; });
   }
   function loadSnapshot(s) {
-    state.P = Object.assign({}, BASE, clone(s.P));
+    state.P = Object.assign({}, BASE, legacyOptParams(s.opt), clone(s.P));
     state.sc = Object.assign({}, BASE_SC, clone(s.sc));
     state.mode = s.mode === "formula" ? "formula" : "routed";
     state.preset = s.preset === undefined ? null : s.preset;
@@ -90,6 +109,7 @@
     state.mix = Object.assign(defaultMix(), clone(s.mix || {}));
     if (!Array.isArray(state.mix.vehicles)) state.mix.vehicles = defaultMix().vehicles;
     state.mix.vehicles = state.mix.vehicles.filter((n) => D.vehicles[n]);
+    state.opt = cleanOpt(s.opt);
     state.enabled = Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), clone(s.enabled || {}));
     state.cats = Object.assign(deepCats(), clone(s.cats || {}));
     state.custOff = clone(s.custOff || {}); state.custKg = clone(s.custKg || {});
@@ -122,9 +142,9 @@
   function seedSnap(o) {
     const w = clone(CONTENT.WTP);
     return {
-      P: Object.assign({}, BASE, o.P || {}), sc: Object.assign({}, BASE_SC, o.sc || {}), mode: o.mode === "formula" ? "formula" : "routed",
+      P: Object.assign({}, BASE, legacyOptParams(o.opt), o.P || {}), sc: Object.assign({}, BASE_SC, o.sc || {}), mode: o.mode === "formula" ? "formula" : "routed",
       preset: o.preset === undefined ? null : o.preset, hubSel: Object.assign(defaultHubSel(), o.hubSel || {}), dropLever: o.dropLever === true,
-      mix: Object.assign(defaultMix(), o.mix || {}),
+      mix: Object.assign(defaultMix(), o.mix || {}), opt: cleanOpt(o.opt),
       enabled: Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), o.enabled || {}),
       cats: Object.assign(deepCats(), o.cats || {}), custOff: o.custOff || {}, custKg: o.custKg || {}, reg:o.reg,policy:o.policy,
       wtp: o.wtp || { offered: w.services.map(() => true), payers: w.payers, streams: w.streams }, notes: o.notes || [],
@@ -136,7 +156,7 @@
     const diff = (a, b) => Object.fromEntries(Object.entries(a).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(b[k])));
     const w = clone(CONTENT.WTP), wtp0 = { offered: w.services.map(() => true), payers: w.payers, streams: w.streams };
     const out = pages.slice(1).filter((p) => p.snap).map((p) => {
-      const s = p.snap, o = { name: p.name, P: diff(s.P, BASE), sc: s.sc, mode: s.mode, preset: s.preset, hubSel: s.hubSel, dropLever: s.dropLever, mix: s.mix, enabled: s.enabled, reg:s.reg,policy:s.policy, notes: s.notes };
+      const s = p.snap, o = { name: p.name, P: diff(s.P, BASE), sc: s.sc, mode: s.mode, preset: s.preset, hubSel: s.hubSel, dropLever: s.dropLever, mix: s.mix, opt: s.opt, enabled: s.enabled, reg:s.reg,policy:s.policy, notes: s.notes };
       if (s.custOff && Object.keys(s.custOff).length) o.custOff = s.custOff;
       if (s.custKg && Object.keys(s.custKg).length) o.custKg = s.custKg;
       const c = diff(s.cats, D.categories);
@@ -203,9 +223,10 @@
       const on = mx.vehicles.includes(n);
       return `<button class="chip${on ? " on" : " off"}" data-mixveh="${esc(n)}" title="${esc(n)}: ${D.vehicles[n].floor_eup} EUP floor, ${D.vehicles[n].payload_t} t payload, ${D.vehicles[n].fixed_chf_h || "bike"} CHF/h">${esc(n.replace(/ (3\.5|7\.5|18|40) t,?/, " $1 t").replace("Delivery van", "Van").replace("Semi-trailer", "Semi"))}</button>`;
     }).join("");
+    if (optActive()) return `<div class="pg-mix"><span class="dim">Mixed fleet: the route optimiser (section 01) chooses the vehicle type per delivery while it is on.</span></div>`;
     return `<div class="pg-mix"><label class="pg-mixon"><input type="checkbox" data-mix="on" ${mx.on ? "checked" : ""}> <b>Mixed fleet</b></label>
       <span class="pg-mixveh${mx.on ? "" : " dim"}">${chips}</span>
-      <label class="pg-street${mx.on ? "" : " dim"}" title="ASSUMPTION: heavy vehicles (above 3.5 t) do not stop on living streets or service roads"><input type="checkbox" data-mix="street" ${mx.streetRule ? "checked" : ""}> heavy vehicles skip living streets and service roads</label></div>`;
+      <label class="pg-street${mx.on ? "" : " dim"}" title="ASSUMPTION: heavy vehicles (above 3.5 t) do not stop on living streets or service roads, except at stores with a big daily drop (own truck bay, parameter opt_street_rule_exempt_eup in the route optimiser card)"><input type="checkbox" data-mix="street" ${mx.streetRule ? "checked" : ""}> heavy vehicles skip living streets and service roads</label></div>`;
   }
   const ROLL_PER_EUP = 2; /* CST: 1 EUP = 2 roll containers (handbook sec. 2, data pack tab 5_System) */
   function carrierOptions(step) {
@@ -222,7 +243,9 @@
       (pages.length < MAX_PAGES ? `<button class="pg add" data-act="new" title="New page: starts as a copy of the page on screen">+ New page</button>` : "") +
       `<span class="pg-tools"><button class="pg-tool" data-act="rename">Rename</button>` +
       (curPage > 0 ? `<button class="pg-tool${confirmDelete === curPage ? " danger" : ""}" data-act="delete">${confirmDelete === curPage ? "Really delete?" : "Delete"}</button>` : "") + `</span>` +
-      `<label class="pg-drop" title="Load carrier for the last mile. Both are CST units: 1 EUP = 2 roll containers. The model still calculates everything in EUP; the carrier sets the smallest unit a vehicle can load (capacity step: roll container 0.5 EUP, pallet 1 EUP)."><span>Load carrier</span> <select id="carrier">${carrierOptions(state.P.capacity_rounding_step_eup)}</select></label>` +
+      (optActive()
+        ? `<label class="pg-drop" title="The route optimiser picks the load carriers per delivery: euro-pallets for big drops, roll containers for small ones (CST units, 1 EUP = 2 roll containers). Switch the optimiser off in section 01 to set one carrier for all."><span>Load carrier</span> <select id="carrier" disabled><option>Per delivery (route optimiser)</option></select></label>`
+        : `<label class="pg-drop" title="Load carrier for the last mile. Both are CST units: 1 EUP = 2 roll containers. The model still calculates everything in EUP; the carrier sets the smallest unit a vehicle can load (capacity step: roll container 0.5 EUP, pallet 1 EUP)."><span>Load carrier</span> <select id="carrier">${carrierOptions(state.P.capacity_rounding_step_eup)}</select></label>`) +
       `<span class="pg-note">${curPage === 0 ? "Reference page: starts from the base data on every load." : "Own settings, customers and demand. The other pages stay as they are."}</span>` +
       (curPage > 0 ? mixBarHtml(esc) : "");
     const inp = bar.querySelector(".pg-name");
@@ -282,7 +305,28 @@
 
   // ---------------------------------------------------------------- routing with a small cache
   const planCache = new Map();
-  const blockedMemory = new Map(); // illegal-at-arrival arcs per vehicle and rule context (see CSTRouting.planLegal)
+  /* Streets the legal audit closed (see CSTRouting.planLegal): vehicle|rule context -> arc -> 144 ten-minute slots (1 = closed).
+   * sharedMemory collects what every plan found, so new plans start with the known closures (few audit passes, fast).
+   * startMemory keeps, per input (plan cache key), a small copy of the memory that input was FIRST planned with; a later
+   * recalculation of the same input (e.g. after it left the plan cache) starts from that copy, so the same inputs always give
+   * the same plan in a session (without it one input gave 24.90 or 25.22 CHF/pallet depending on what was calculated before). */
+  const sharedMemory = new Map(), startMemory = new Map();
+  const copyMemory = (src) => { const m = new Map(); for (const [k, arcs] of src) m.set(k, new Map([...arcs].map(([a, p]) => [a, p.slice()]))); return m; };
+  function memoryFor(key) {
+    if (!startMemory.has(key)) {
+      startMemory.set(key, copyMemory(sharedMemory));
+      if (startMemory.size > 200) startMemory.delete(startMemory.keys().next().value);
+    }
+    return copyMemory(startMemory.get(key));
+  }
+  /** Add what a plan found to the shared memory (union of closed slots). */
+  function rememberClosures(mem) {
+    for (const [k, arcs] of mem) {
+      const into = sharedMemory.get(k) || new Map();
+      for (const [a, p] of arcs) { const q = into.get(a); if (!q) into.set(a, p.slice()); else for (let i = 0; i < q.length; i++) if (p[i]) q[i] = 1; }
+      sharedMemory.set(k, into);
+    }
+  }
   const lmCandidates = () => Object.values(D.vehicles).filter((v) => !v.name.startsWith("Semi"));
   const proxyCost = (P) => (v) => {
     const hourly = v.name === window.CSTModel.E_CARGO_BIKE ? (P.staff_cost_chf_h || 0) + (P.ebike_own_cost_chf_h || 0) : v.fixed_chf_h;
@@ -312,17 +356,28 @@
     return { customers: custs, cats };
   }
   /** The mixed fleet is only on for pages other than the Test page. */
-  const mixActive = () => curPage > 0 && state.mix.on && state.mode === "routed";
+  /** The route optimiser replaces the single-vehicle plan and the older mixed fleet (routed mode only). */
+  const optActive = () => !!(state.opt && state.opt.on && state.mode === "routed" && window.CSTOptimizer);
+  const mixActive = () => !optActive() && curPage > 0 && state.mix.on && state.mode === "routed";
+  /** Vehicle types the optimiser may use: the page's choice plus the scenario's last-mile vehicle (today's reference plan). */
+  const optVehicles = (lmVehicle) => { // fixed order (the data's), so the same choice always gives the same plan
+    const want = new Set(state.opt.vehicles.concat([lmVehicle]));
+    return Object.values(D.vehicles).filter((v) => want.has(v.name) && !v.name.startsWith("Semi"));
+  };
   function getPlan(P, lmVehicle, hubLocation, noMix) {
-    const useMix = mixActive() && !noMix;
+    const useMix = mixActive() && !noMix, useOpt = optActive() && !noMix;
     const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats, state.custOff, state.custKg, state.dropLever ? P.drop_size_eup : 0,
-      useMix ? [state.mix.vehicles, state.mix.streetRule] : 0, regOn() ? [P._regCtx || regCtx(),state.policy,P._future] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
+      useMix ? [state.mix.vehicles, state.mix.streetRule, P.opt_street_rule_exempt_eup] : 0, useOpt ? [optVehicles(lmVehicle).map((v) => v.name), OPT_PARAMS.map((n) => P[n]), state.mix.streetRule] : 0,
+      regOn() ? [P._regCtx || regCtx(),state.policy,P._future] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
     if (planCache.has(key)) return planCache.get(key);
     const vehicle = D.vehicles[lmVehicle];
     const inp = planInputs(P);
     const mixed = useMix ? { vehicles: state.mix.vehicles.map((n) => D.vehicles[n]).filter(Boolean), streetRule: state.mix.streetRule, roadFor: (v) => roadMatrix(P, v) } : null;
+    const optimise = useOpt ? { vehicles: optVehicles(lmVehicle), streetRule: state.mix.streetRule, roadFor: (v) => roadMatrix(P, v) } : null;
+    const memory = memoryFor("plan|" + key);
     const plan = window.CSTRouting.planLegal(P, vehicle, inp.customers, inp.cats,
-      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled, mixed, regs: regsOpts(P), weights: window.CSTConsol ? window.CSTConsol.weights() : undefined, memory: blockedMemory, roadsFor: (v, blocked) => roadMatrix(P, v, blocked) });
+      { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled, mixed, optimise, regs: regsOpts(P), weights: window.CSTConsol ? window.CSTConsol.weights() : undefined, memory, roadsFor: (v, blocked) => roadMatrix(P, v, blocked) });
+    rememberClosures(memory);
     planCache.set(key, plan);
     if (planCache.size > 40) planCache.delete(planCache.keys().next().value);
     return plan;
@@ -336,8 +391,10 @@
       _directTrunkMin:P.road_main_distance_km/P.road_access_speed_kmh*60});
     const key=JSON.stringify([v.name,ROUTE_PARAMS.map(n=>DP[n]),DP.road_bundle_shippers,DP._directTrunkMin,DP.road_main_distance_km,ctx,state.policy,state.enabled,state.cats,state.custOff,state.custKg,state.dropLever?P.drop_size_eup:0]);
     if(directCache.has(key))return directCache.get(key);
+    const memory=memoryFor("direct|"+key);
     const out=window.CSTRouting.planLegal(DP,v,inp.customers,inp.cats,{hub:"edge",enabled:state.enabled,regs:{ctx,kreis:activeKreis(),dest:destOf,candidates:[],proxy:proxyCost(DP)},
-      roadsFor:(v,b)=>roadMatrix(DP,v,b),memory:blockedMemory,skipConsolidation:true});
+      roadsFor:(v,b)=>roadMatrix(DP,v,b),memory,skipConsolidation:true});
+    rememberClosures(memory);
     directCache.set(key,out);if(directCache.size>12)directCache.delete(directCache.keys().next().value);
     return out;
   }
@@ -493,6 +550,9 @@
     if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r, effState);
     renderMixCard(out.plan, r);
+    if (window.CSTOptUI) window.CSTOptUI.render({ state, plan: out.plan, result: r, active: optActive(), vehicles: lmCandidates().map((v) => v.name),
+      lmVehicle: effState.sc.lm_vehicle, onChange: () => { state.preset = null; renderPageBar(); schedule(); },
+      select: (i) => { if (window.CSTCustDemand) window.CSTCustDemand.select(i, false); window.CSTMap.setCustomerView(state.custOff, i); } });
     if (window.CSTConsol) window.CSTConsol.render({ plan: out.plan, onChange: schedule });
     if (window.CSTCustDemand) {
       const lv = D.vehicles[effState.sc.lm_vehicle];
@@ -511,13 +571,23 @@
     errBox.hidden = true;
     document.getElementById("results").style.opacity = 1; document.getElementById("results").querySelectorAll(".kpis,.card").forEach(e=>e.hidden=false);
     lastGood = r;
+    // the other hub site needs a whole second plan: show the current one at once and fill the other in right after the page has drawn
+    const curHub = state.sc.hub_location, otherHub = curHub === "City edge" ? "Inner city" : "City edge";
+    const quickHub = { [curHub]: priced(PE(), Object.assign({}, state.sc, { hub_location: curHub }), state.mode).result, [otherHub]: { ok: false, errors: ["calculating…"] } };
     const ctx = {
-      state: effState, result: r, plan: out.plan, sweeps: sweeps(), cmpHub: compareHub(), cmpBundle: compareBundle(r),
+      state: effState, result: r, plan: out.plan, sweeps: sweeps(), cmpHub: quickHub, cmpBundle: compareBundle(r),
       wtp, onWtp: () => window.CSTResults.render(Object.assign(ctx, {})), inputsFilter, extraNotes, clockMin,
     };
     window.CSTResults.render(ctx);
     lastCtx = ctx;
+    const token = ++hubToken;
+    setTimeout(() => {
+      if (token !== hubToken || lastCtx !== ctx) return;
+      try { ctx.cmpHub = compareHub(); } catch (e) { ctx.cmpHub = Object.assign({}, quickHub, { [otherHub]: { ok: false, errors: ["routing error: " + e.message] } }); }
+      if (token === hubToken && lastCtx === ctx) window.CSTResults.render(ctx);
+    }, 60);
   }
+  let hubToken = 0;
   let lastCtx = null;
 
   function updateMapCard(plan, r, st) {
@@ -548,7 +618,7 @@
       <div class="legend">${Object.entries(window.CSTCharts.WINDOW_COLORS).map(([e, c]) => `<div><span class="swatch" style="background:${c}"></span>tour for window until ${String(e).padStart(2, "0")}:00</div>`).join("")}
         <div><span class="dot" style="background:#fff"></span>customer served by now</div></div>`;
     document.getElementById("map-note").innerHTML = state.mode === "routed"
-      ? (plan.road
+      ? (plan.opt ? "Tours: route optimiser (card below). It picks the load carriers and the vehicle type for every delivery, routes each type on its own legal streets (windows, legal street at the arrival minute, nearest neighbour + 2-opt, merge and relocate, shifts), then learns from the tours and moves deliveries that are cheaper elsewhere." : "") + (plan.opt ? "" : plan.road
         ? "Tours: in-browser heuristic (sweep per delivery window, nearest neighbour + 2-opt on drive time, shifts ≤ max shift). Every leg is the fastest route on the OpenStreetMap street network: one-way streets, speed limits (or our class defaults where OSM has none), the vehicle's top speed and an urban traffic factor. Numbers on the vehicles are driver shifts."
         : "Tours: in-browser heuristic. Street routing is switched off, so distances are straight lines × detour factor and the lines on the map are not street routes.")
       : "The cost now uses the sheet formula; the tours on the map are the routed plan for the same settings, shown for illustration.";
@@ -574,7 +644,7 @@
       ? `Mixing did not pay here: <b>${esc(mx.usedSingle)}</b> alone is the cheapest way to serve these customers, so the plan uses it.`
       : `Each customer goes to the vehicle type that serves it cheapest. Bigger vehicles take the big drops (more pallets and stops per tour), vans the small ones.`;
     card.innerHTML = `<div class="card-eyebrow">Mixed fleet · which vehicle serves which customers</div>
-      <p class="fine" style="margin-top:0">${headline}${mx.streetRule ? ` ${mx.narrowStops} customers on living streets or service roads are served by light vehicles only (ASSUMPTION).` : ""}</p>
+      <p class="fine" style="margin-top:0">${headline}${mx.streetRule ? ` ${mx.narrowStops} customers on living streets or service roads are served by light vehicles only (ASSUMPTION); stores there with at least ${f1(window.CSTOptimizer ? window.CSTOptimizer.params(state.P).opt_street_rule_exempt_eup : 0)} EUP a day count as having a truck loading bay (same ASSUMPTION parameter as the route optimiser).` : ""}</p>
       <div class="table-scroll"><table class="mini"><thead><tr><th>Vehicle type</th><th class="num">Stops</th><th class="num">Pallets</th><th class="num">Tours</th><th class="num">Shifts</th><th class="num">Pallets per tour / capacity</th><th class="num">Stops per tour</th><th class="num">Tour cost, CHF/pallet*</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="hub-sec">Whole chain, CHF per pallet, if one type did everything</div>
       <div id="mix-singles" class="fine">calculating…</div>

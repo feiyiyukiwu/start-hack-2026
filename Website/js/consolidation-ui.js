@@ -7,7 +7,7 @@
   let showAll = false;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const f = (x, d = 1) => (typeof x === "number" && isFinite(x) ? x.toLocaleString("en-CH", { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/’/g, "'") : "–");
-  const clock = (m) => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.round(m) % 60).padStart(2, "0");
+  const clock = (m) => { const r = Math.round(m); return String(Math.floor(r / 60) % 24).padStart(2, "0") + ":" + String(r % 60).padStart(2, "0"); }; // round first: 07:59.9 -> 08:00
 
   /** Weights as the planner receives them (all zero = time only). */
   function weights() {
