@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CST regulation tests</title>
+<style>
+  body { font: 14px/1.5 ui-monospace, Consolas, monospace; background: #0F1724; color: #D7E0EC; padding: 24px; }
+  .pass { color: #3DD6A0; } .fail { color: #FF6B6B; font-weight: bold; }
+  h1 { font-family: system-ui, sans-serif; color: #fff; }
+</style>
+</head>
+<body>
+<h1>Regulation tests (scenarios A–H)</h1>
+<p>Runs against the website dataset (Kreis 4/5). Tests that need the hidden Kreis 1 data are skipped here; run <code>bash Website/tools/run-regs-tests.sh</code> to include them. Details: REGULATIONS.md.</p>
+<div id="summary"></div>
+<pre id="out"></pre>
+<script src="js/data/params.js"></script>
+<script src="js/data/geo.js"></script>
+<script src="js/data/roads.js"></script>
+<script src="js/data/workbook.js"></script>
+<script src="js/data/regulations.js"></script>
+<script src="js/model.js"></script>
+<script src="js/regulations.js"></script>
+<script src="js/roadnet.js"></script>
+<script src="js/routing.js"></script>
+<script>
+  const lines = [];
+  const orig = console.log;
+  console.log = (m) => { lines.push(String(m)); orig(m); };
+</script>
+<script src="js/regs-tests.js"></script>
+<script>
+  const res = window.CST_REG_TEST_RESULTS || [];
+  const p = res.filter((r) => r[1]).length;
+  document.getElementById("summary").innerHTML = `<b class="${p === res.length ? "pass" : "fail"}">${p}/${res.length} passed</b>`;
+  document.getElementById("out").innerHTML = res.map((r) => `<span class="${r[1] ? "pass" : "fail"}">${r[1] ? "PASS" : "FAIL"}</span> ${r[0]}${r[1] ? "" : " &larr; " + r[2]}`).join("\n");
+</script>
+</body>
+</html>

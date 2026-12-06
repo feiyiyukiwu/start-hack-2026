@@ -1,0 +1,142 @@
+[
+ [
+  "ZURICH TRAFFIC & DELIVERY REGULATIONS – KREIS 1, 4, 5 · summary, missing information, routing priorities",
+  null
+ ],
+ [
+  "Research date 2026-12-05. Not legal advice. Confirm all rules with Stadt Zürich (Dienstabteilung Verkehr) before operations.",
+  null
+ ],
+ [
+  null,
+  null
+ ],
+ [
+  "RESEARCH SUMMARY BY DISTRICT",
+  null
+ ],
+ [
+  "Kreis 1",
+  "Altstadt pedestrian zones (both banks): vehicles only 05:00–12:00 for goods handling/dropping off, walking pace, no parking; permits outside window. Zähringer-/Häringstrasse night ban 22–05. Street limits (OSM): Lindenhofstrasse 11 t, heights 3.2–4.3 m, garages 1.9–2.4 m. Planned extension of the pedestrian regime in Nieder-/Oberdorf."
+ ],
+ [
+  "Kreis 4",
+  "Langstrasse Brauer–Dienerstrasse closed 05:30–22:00 except bus/taxi/bicycle (deliveries not exempt). Langstrasse quarter west (H1) night ban 22:00–05:30. Width 2.5 m on Freischützgasse/Reitergasse; Begegnungszonen 20 km/h (OSM)."
+ ],
+ [
+  "Kreis 5",
+  "Night bans in inner Kreis 5 (K1) and Zollstrasse quarter (L1) – official sources conflict on end time (03:00 / 05:00 / 05:30). Hardturmstrasse trucks destination-only, Maschinenstrasse 2.0 m (OSM)."
+ ],
+ [
+  "All districts",
+  "National night ban 22:00–05:00 and Sunday ban for vehicles > 3.5 t (exempt: zero-emission ≤ 4.25 t). General 50 km/h, Tempo-30/20 zones signposted; speeds in flux after the 2025 mobility initiative. Legal max 4.00 m high, 2.55 m wide (2.60 m climate-controlled). Night rest 22:00–07:00. No low-emission zone identified."
+ ],
+ [
+  null,
+  null
+ ],
+ [
+  "MISSING INFORMATION – confirm with the City of Zurich / authorities",
+  null
+ ],
+ [
+  "1",
+  "Exact end time of night bans in zones K1 and L1 (22–03 vs 22–05 vs 22–05:30) and the street perimeter of the 2023 extension (DAV)."
+ ],
+ [
+  "2",
+  "Which Altstadt streets have the 05:00–19:00 goods-handling regime shown on the DAV map; current left-bank (B1) ban hours."
+ ],
+ [
+  "3",
+  "Whether an external CST logistics operator can obtain annual access / night-ban permits for zones A1, B1, C1, H1, K1, L1."
+ ],
+ [
+  "4",
+  "Whether deliveries are exempt from the Langstrasse daytime ban in any form; ban hours for Müllerstrasse (S1)."
+ ],
+ [
+  "5",
+  "Official register (GIS) of loading bays with locations, time limits and max stopping durations; bollard positions in the Altstadt."
+ ],
+ [
+  "6",
+  "Official street-level weight/height/width signs (OSM values need verification): Lindenhofstrasse, Hilfsbrücke Süd (temporary), Militärbrücke, width-limited streets."
+ ],
+ [
+  "7",
+  "Current signposted speeds on main roads (mobility initiative, HB Tempo 30), and status of the Federal Supreme Court case."
+ ],
+ [
+  "8",
+  "Conditions for recurring Sunday/night permits for CST trucks (Strassenverkehrsamt ZH); status of the proposed perishable-goods exemption."
+ ],
+ [
+  "9",
+  "Cargo-bike status inside pedestrian zones (explicit inclusion in the goods-handling exemption)."
+ ],
+ [
+  "10",
+  "Temporary closures: construction sites and events (Züri Fäscht, Street Parade) – need a live feed rather than static records."
+ ],
+ [
+  null,
+  null
+ ],
+ [
+  "IMPLEMENT FIRST IN THE CST ROUTING ENGINE",
+  null
+ ],
+ [
+  "1",
+  "National night/Sunday ban for hgv_gt3.5t with the ≤ 4.25 t zero-emission exemption (RL042, RL046)."
+ ],
+ [
+  "2",
+  "Altstadt pedestrian-zone polygon with 05:00–12:00 window, no parking, walking-pace speed (RL001–RL004)."
+ ],
+ [
+  "3",
+  "Langstrasse Brauer–Dienerstrasse time-dependent closure 05:30–22:00 (RL021/RL022)."
+ ],
+ [
+  "4",
+  "Night-ban zones C1, H1, K1, L1 as time-windowed polygons – conservative end 05:30 for K1/L1 until confirmed (RL006, RL023, RL033, RL034)."
+ ],
+ [
+  "5",
+  "Physical limits per OSM way: maxweight, maxheight, maxwidth, maxlength, hgv=no/destination (RL008–RL041), refreshed from OSM at each build."
+ ],
+ [
+  "6",
+  "Legal dimension/weight checks per vehicle class (RL044/RL045) and OSM maxspeed per way."
+ ],
+ [
+  null,
+  null
+ ],
+ [
+  "Colour legend",
+  null
+ ],
+ [
+  "Verified – official source",
+  null
+ ],
+ [
+  "OSM data – not officially verified",
+  null
+ ],
+ [
+  "Conflict – see conditions / Access = No",
+  null
+ ],
+ [
+  "Access = Conditional",
+  null
+ ],
+ [
+  "Unverified / Planned / Unknown",
+  null
+ ]
+]

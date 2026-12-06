@@ -20,10 +20,10 @@
     return [p[lo][0] + (p[hi][0] - p[lo][0]) * w, p[lo][1] + (p[hi][1] - p[lo][1]) * w];
   }
 
-  function makeLeg(road, nodes, i, j) {
+  function makeLeg(road, nodes, i, j, mat) {
     const a = nodes[i], b = nodes[j];
     if (road && a.pidx >= 0 && b.pidx >= 0) {
-      const lp = window.CSTRoads.legPath(road.mat, a.pidx, b.pidx);
+      const lp = window.CSTRoads.legPath(mat || road.mat, a.pidx, b.pidx);
       if (lp && lp.pts.length > 1) {
         const total = lp.sec[lp.sec.length - 1] || 1;
         return { pts: lp.pts, frac: lp.sec.map((s) => s / total), onRoad: true };
@@ -40,7 +40,7 @@
       const legs = [];
       // a mixed fleet keeps one node list: each tour knows its own hub node, street matrix and vehicle type
       const hubN = t.hubNode || 0, road = t.road || plan.road;
-      for (let k = 0; k <= t.seq.length; k++) legs.push(makeLeg(road, nodes, k === 0 ? hubN : t.seq[k - 1], k === t.seq.length ? hubN : t.seq[k]));
+      for (let k = 0; k <= t.seq.length; k++) legs.push(makeLeg(road, nodes, k === 0 ? hubN : t.seq[k - 1], k === t.seq.length ? hubN : t.seq[k], t.legMats && t.legMats[k]));
       const stops = t.seq.map((n) => ({ name: nodes[n].name || "(no name)", cat: nodes[n].cat, eup: nodes[n].eup, node: n, we: nodes[n].we, ws: nodes[n].ws }));
       return {
         ti, shift: t.shift, vname: t.vehicle ? t.vehicle.name : null, color: nodes[t.seq[0]].we, window: nodes[t.seq[0]].we, legs, stops,

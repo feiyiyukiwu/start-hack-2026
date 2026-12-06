@@ -1,0 +1,123 @@
+[
+ [
+  "CST LOGISTICS SCENARIOS – how the regulations affect each delivery case",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  "A vehicle is only called permitted where a cited rule supports it; open points are listed as missing information.",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  "Scenario_ID",
+  "Scenario",
+  "Most relevant restrictions",
+  "Vehicle categories allowed",
+  "Time windows",
+  "Special permit may be required?",
+  "Missing information",
+  "Representation in routing model",
+  "Rule IDs"
+ ],
+ [
+  "1",
+  "18 t truck to a CST consolidation hub (outside the service area)",
+  "National night/Sunday ban (RL042); legal dimensions/weights (RL044/045); hub-site access rules",
+  "Heavy truck 18 t (diesel or electric > 4.25 t)",
+  "05:00–22:00 Mon–Sat; not on Sundays/holidays",
+  "Yes – Sunday/night permit (Strassenverkehrsamt ZH) for any run 22:00–05:00 or on Sundays",
+  "Consolidation-hub location and its local access rules; whether a recurring night permit is granted for CST logistics",
+  "Hard time constraint on hgv_gt3.5t: forbid departure/arrival 22:00–05:00 and Sundays; check hub-access street weights/heights",
+  "RL042, RL044, RL045"
+ ],
+ [
+  "2",
+  "18 t truck to a distribution hub (e.g. Herdern, Kreis 5)",
+  "Night/Sunday ban; Hardturmstrasse truck destination-only (OSM); Lindenhofstrasse 11 t; width-limited streets (2.5 m)",
+  "Heavy truck 18 t on main roads (Pfingstweidstrasse, Hardstrasse) to the hub",
+  "From 05:00 Mon–Sat",
+  "Yes for night/Sunday runs",
+  "Exact access route and dock street rules at the chosen hub; current speed limits after mobility initiative",
+  "Weight/width/height constraints per OSM way; hgv=destination → allow only as last segment to destination",
+  "RL042, RL039, RL011, RL026, RL028"
+ ],
+ [
+  "3",
+  "7.5 t truck delivering in Kreis 4 and 5",
+  "Night/Sunday ban 22:00–05:00; H1 night ban until 05:30; K1/L1 night bans (conflict 03:00/05:00/05:30); Langstrasse daytime ban 05:30–22:00; width 2.5 m streets; Begegnungszonen 20 km/h",
+  "Medium truck allowed on general streets except width/weight-limited ways",
+  "05:00 (national) but 05:30 inside H1 and possibly K1/L1; Langstrasse section closed 05:30–22:00",
+  "Yes for drops in H1/K1/L1 before ban end (eligibility of carriers unknown)",
+  "Exact K1/L1 ban hours; whether carriers can obtain zone permits; loading-bay locations",
+  "Time-windowed polygon bans for zones; time-dependent closure of Langstrasse segment; width constraint 2.5 m",
+  "RL042, RL023, RL033, RL034, RL021, RL026"
+ ],
+ [
+  "4",
+  "Standard delivery van (≤ 3.5 t)",
+  "Pedestrian zones 05:00–12:00 only; local night bans (C1, H1, K1, L1); Langstrasse daytime ban; garage heights 1.9–2.4 m; walking pace in zones",
+  "Van allowed on all general streets; NOT subject to national night ban",
+  "Early wave possible before 05:00 except in local night-ban zones; Altstadt 05:00–12:00",
+  "Only for pedestrian zones outside 05:00–12:00 or night-ban zones",
+  "Carrier eligibility for permits; designated loading bays; street-level speeds",
+  "Apply zone time windows and height limits; walking-pace speed (~5 km/h) on pedestrian-zone ways",
+  "RL001–RL006, RL021, RL023, RL033, RL034, RL016–RL020"
+ ],
+ [
+  "5",
+  "Electric delivery van",
+  "Same as scenario 4 – no Zurich EV exemption found; if 3.5–4.25 t zero-emission: exempt from national night/Sunday ban but still «heavy motor vehicle» for signs restricting > 3.5 t",
+  "E-vans ≤ 3.5 t as scenario 4; 3.5–4.25 t e-vans may run 22:00–05:00 nationally",
+  "As scenario 4; local night bans still apply",
+  "As scenario 4",
+  "Whether local night-ban permits are available for e-vans; confirmation that no EV privileges exist in city rules",
+  "Treat as van class for local rules; add ev_zero_emission_le4.25t exemption only for national ban",
+  "RL046, plus scenario-4 rules"
+ ],
+ [
+  "6",
+  "Cargo bike from an inner-city hub",
+  "General driving ban in pedestrian zones applies to all vehicles incl. bicycles (S01) – goods-handling window 05:00–12:00; walking pace; width ≤ 1 m; weight ≤ 250 kg (slow e-bike) / ≤ 450 kg (heavy e-cargo bike)",
+  "Cargo bikes on roads and cycle infrastructure; in pedestrian zones only within delivery window",
+  "Pedestrian zones 05:00–12:00; elsewhere unrestricted",
+  "Unknown – no specific cargo-bike permit found",
+  "Whether goods-handling exemption covers cargo bikes explicitly; cargo-bike loading/parking rules",
+  "Bicycle profile; apply pedestrian-zone time windows; no height/weight road limits needed",
+  "RL001, RL003, RL004"
+ ],
+ [
+  "7",
+  "Any delivery vehicle accessing Kreis 1 pedestrian areas",
+  "Access 05:00–12:00 for goods handling; ban 12:00–05:00 (permit); no parking; walking pace; pedestrians priority; unclear 05–19 streets; planned Nieder-/Oberdorf extension",
+  "Delivery vehicles that physically fit (narrow lanes, passages 2.2–3.2 m; Widdergasse hgv=no, max 10 m)",
+  "05:00–12:00 daily (no different weekend rule found)",
+  "Yes outside 05:00–12:00 (annual/day permit; eligibility for CST unclear)",
+  "Streets with 05–19 regime; bollard locations; maximum stopping time; vehicle size limits inside lanes",
+  "Polygon of zone with time window; per-way height/length limits; service time only, no parking dwell",
+  "RL001–RL005, RL009, RL010"
+ ]
+]

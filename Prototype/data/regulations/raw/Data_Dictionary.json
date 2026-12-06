@@ -1,0 +1,793 @@
+[
+ [
+  "DATA DICTIONARY – every column of every data table",
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ [
+  "Sheet",
+  "Column",
+  "Meaning",
+  "Unit / format",
+  "Allowed values"
+ ],
+ [
+  "Regulatory_Overview",
+  "District",
+  "Zurich district or «All» for national rules",
+  "Text",
+  "Kreis 1 | Kreis 4 | Kreis 5 | Kreis 1/4 | All (Kreis 1, 4, 5)"
+ ],
+ [
+  "Regulatory_Overview",
+  "Regulation category",
+  "Topic group",
+  "Text",
+  null
+ ],
+ [
+  "Regulatory_Overview",
+  "Regulation",
+  "Plain-language rule",
+  "Text",
+  null
+ ],
+ [
+  "Regulatory_Overview",
+  "Affected vehicle categories",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Regulatory_Overview",
+  "Applicable time period",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Regulatory_Overview",
+  "Operational implication for CST",
+  "What the rule means for CST operations (assessment)",
+  "Text",
+  null
+ ],
+ [
+  "Regulatory_Overview",
+  "Source",
+  "Source IDs (see Sources_and_Verification)",
+  "Text",
+  "S01…S32"
+ ],
+ [
+  "Regulatory_Overview",
+  "Verification status",
+  "Reliability of the record",
+  "Text (dropdown)",
+  "Verified – official source | Verified – secondary source | OSM data – not officially verified | Conflict – see conditions | Unverified | Planned / not in force"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Regulation_ID",
+  "Unique record ID",
+  "Text",
+  "SR###"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "District",
+  "Zurich district or «All» for national rules",
+  "Text",
+  "Kreis 1 | Kreis 4 | Kreis 5 | Kreis 1/4 | All (Kreis 1, 4, 5)"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Street name",
+  "Street, zone or facility name",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Street segment / from",
+  "Segment start, perimeter streets or OSM element",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Street segment / to",
+  "Segment end",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Start latitude",
+  "WGS84 latitude (OSM way centre / node)",
+  "Decimal degrees",
+  "blank if not available"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Start longitude",
+  "WGS84 longitude",
+  "Decimal degrees",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "End latitude",
+  "WGS84 latitude of segment end",
+  "Decimal degrees",
+  "blank – not collected"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "End longitude",
+  "WGS84 longitude of segment end",
+  "Decimal degrees",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Restriction type",
+  "Kind of restriction",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Affected vehicle category",
+  "Vehicles the rule applies to",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Maximum vehicle height (m)",
+  "Height limit",
+  "Metres (number)",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Maximum vehicle width (m)",
+  "Width limit",
+  "Metres",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Maximum vehicle length (m)",
+  "Length limit",
+  "Metres",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Maximum gross vehicle weight (t)",
+  "Weight limit",
+  "Tonnes",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Maximum axle load (t)",
+  "Axle-load limit",
+  "Tonnes",
+  "blank – none collected"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Speed limit (km/h)",
+  "Legal speed limit",
+  "km/h",
+  "blank = not applicable / walking pace (see conditions)"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Access permitted (Yes/No/Conditional/Unknown)",
+  "General access during validity window",
+  "Dropdown",
+  "Yes | No | Conditional | Unknown"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Delivery access permitted (Yes/No/Conditional/Unknown)",
+  "Access for delivery traffic",
+  "Dropdown",
+  "Yes | No | Conditional | Unknown"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Permit required (Yes/No/Unknown)",
+  "Permit needed to use the exemption",
+  "Dropdown",
+  "Yes | No | Unknown (conditional cases noted in Additional conditions)"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Valid from time",
+  "Start of validity window",
+  "HH:MM",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Valid until time",
+  "End of validity window (< start = crosses midnight)",
+  "HH:MM",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Valid weekdays",
+  "Days the rule applies",
+  "Text",
+  "Mon–Sun etc."
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Weekend restrictions",
+  "Weekend rule",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Public holiday restrictions",
+  "Holiday rule",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Direction of travel",
+  "Direction",
+  "Text",
+  "Both | One-way | Backward"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Additional conditions",
+  "Details, exemptions, conflicts",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Source URL",
+  "Exact URL of the main source",
+  "URL",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Legal reference",
+  "Article / document and Source IDs",
+  "Text",
+  null
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Verification status",
+  "Reliability of the record",
+  "Text (dropdown)",
+  "Verified – official source | Verified – secondary source | OSM data – not officially verified | Conflict – see conditions | Unverified | Planned / not in force"
+ ],
+ [
+  "Street_Level_Restrictions",
+  "Last checked",
+  "Date the record was checked",
+  "YYYY-MM-DD",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Vehicle_ID",
+  "Unique ID",
+  "Text",
+  "V##"
+ ],
+ [
+  "Vehicle_Classification",
+  "Vehicle category",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Typical vehicle description",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Example vehicle",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Gross vehicle weight range (t)",
+  "Indicative weight range",
+  "Tonnes (text range)",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Typical length (m)",
+  "INDICATIVE typical value – not legal",
+  "Metres (range)",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Typical width (m)",
+  "INDICATIVE typical value – not legal",
+  "Metres (range)",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Typical height (m)",
+  "INDICATIVE typical value – not legal",
+  "Metres (range)",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Typical axle configuration",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Relevant regulatory classification",
+  "Swiss/EU legal category",
+  "Text",
+  null
+ ],
+ [
+  "Vehicle_Classification",
+  "Notes",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "TimeRestriction_ID",
+  "Unique ID",
+  "Text",
+  "TR###"
+ ],
+ [
+  "Time_Restrictions",
+  "District",
+  "Zurich district or «All» for national rules",
+  "Text",
+  "Kreis 1 | Kreis 4 | Kreis 5 | Kreis 1/4 | All (Kreis 1, 4, 5)"
+ ],
+ [
+  "Time_Restrictions",
+  "Street / zone",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "Vehicle category",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "Monday…Sunday",
+  "Rule applies that day",
+  "Text",
+  "Yes | No | Unknown"
+ ],
+ [
+  "Time_Restrictions",
+  "Public holidays",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "Start time",
+  "Window start",
+  "HH:MM",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "End time",
+  "Window end",
+  "HH:MM",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "Restriction type",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "Delivery exemption",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "Permit conditions",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "Source URL",
+  "Exact URL of the main source",
+  "URL",
+  null
+ ],
+ [
+  "Time_Restrictions",
+  "Verification status",
+  "Reliability of the record",
+  "Text (dropdown)",
+  "Verified – official source | Verified – secondary source | OSM data – not officially verified | Conflict – see conditions | Unverified | Planned / not in force"
+ ],
+ [
+  "Speed_and_Road_Rules",
+  "Rule_ID",
+  "Unique ID",
+  "Text",
+  "SP###"
+ ],
+ [
+  "Speed_and_Road_Rules",
+  "Street / street segment",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Speed_and_Road_Rules",
+  "Road type",
+  "OSM highway class or zone type",
+  "Text",
+  null
+ ],
+ [
+  "Speed_and_Road_Rules",
+  "Speed limit (km/h)",
+  "Legal limit (text where «walking pace» or range)",
+  "km/h",
+  null
+ ],
+ [
+  "Speed_and_Road_Rules",
+  "One-way (Yes/No)",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Speed_and_Road_Rules",
+  "Pedestrian zone (Yes/No)",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Speed_and_Road_Rules",
+  "Heavy vehicle restrictions",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Loading_and_Delivery_Areas",
+  "LoadingZone_ID",
+  "Unique ID",
+  "Text",
+  "LZ###"
+ ],
+ [
+  "Loading_and_Delivery_Areas",
+  "Loading zone type",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Loading_and_Delivery_Areas",
+  "Maximum stopping duration",
+  "Max stop time",
+  "Text",
+  "loading only where no figure published"
+ ],
+ [
+  "Loading_and_Delivery_Areas",
+  "Parking permitted (Yes/No/Conditional)",
+  "Parking allowed",
+  "Dropdown",
+  "Yes | No | Conditional"
+ ],
+ [
+  "Permits_and_Exceptions",
+  "Permit_ID",
+  "Unique ID",
+  "Text",
+  "PM###"
+ ],
+ [
+  "Permits_and_Exceptions",
+  "Permit type",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Permits_and_Exceptions",
+  "Application authority",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Permits_and_Exceptions",
+  "Application URL",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Permits_and_Exceptions",
+  "Conditions",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Permits_and_Exceptions",
+  "Validity period",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Sources_and_Verification",
+  "Source_ID",
+  "Unique source ID",
+  "Text",
+  "S##"
+ ],
+ [
+  "Sources_and_Verification",
+  "Authority",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Sources_and_Verification",
+  "URL",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Sources_and_Verification",
+  "Relevant article / section",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Sources_and_Verification",
+  "Date published or updated",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Sources_and_Verification",
+  "Date accessed",
+  "Access date",
+  "YYYY-MM-DD",
+  null
+ ],
+ [
+  "Sources_and_Verification",
+  "Reliability",
+  "Source reliability",
+  "Text",
+  "High | Medium | Low"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Rule_ID",
+  "Unique routing rule ID (mirrors SR###)",
+  "Text",
+  "RL###"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "District",
+  "Zurich district or «All» for national rules",
+  "Text",
+  "Kreis 1 | Kreis 4 | Kreis 5 | Kreis 1/4 | All (Kreis 1, 4, 5)"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Street_ID",
+  "OSM element ID where available",
+  "Text",
+  "osm:way:ID | osm:node:ID | blank"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Street name",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Vehicle class",
+  "Machine class (see note below table)",
+  "Text",
+  "all_vehicles | motor_vehicle | hgv_gt3.5t | …"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Restriction type",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Access allowed",
+  "Access during window",
+  "Dropdown",
+  "Yes | No | Conditional | Unknown"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Delivery allowed",
+  "Delivery access during window",
+  "Dropdown",
+  "Yes | No | Conditional | Unknown"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Permit required",
+  "Permit needed",
+  "Dropdown",
+  "Yes | No | Unknown"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Max weight (kg)",
+  "Weight limit",
+  "kg",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Max height (m)",
+  "Height limit",
+  "m",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Max width (m)",
+  "Width limit",
+  "m",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Max length (m)",
+  "Length limit",
+  "m",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Max speed (km/h)",
+  "Speed limit",
+  "km/h",
+  "blank = walking pace / n.a."
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Valid weekdays",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Valid from",
+  "Window start",
+  "HH:MM",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Valid until",
+  "Window end",
+  "HH:MM",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Direction",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Condition",
+  "Free text",
+  "Text",
+  null
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Source_ID",
+  "Primary source",
+  "Text",
+  "S##"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Confidence level",
+  "Confidence",
+  "Text",
+  "High | Medium | Low"
+ ],
+ [
+  "Routing_Logic_Ready",
+  "Verification status",
+  "Reliability of the record",
+  "Text (dropdown)",
+  "Verified – official source | Verified – secondary source | OSM data – not officially verified | Conflict – see conditions | Unverified | Planned / not in force"
+ ]
+]

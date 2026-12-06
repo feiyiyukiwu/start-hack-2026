@@ -206,33 +206,39 @@
   }
 
   /** Seconds to drive each arc at the speed limit (before urban_speed_factor). Infinity = not allowed. */
-  function profile(g, P, vehicle) {
+  function profile(g, P, vehicle, reg) {
     const sp = classSpeeds(g, P);
     const vmax = vehicle.max_kmh > 0 ? vehicle.max_kmh : 50;
-    const sig = [vehicle.name, vmax, vehicle.hgv ? 1 : 0, sp.join(",")].join("|");
+    const sig = [vehicle.name, vmax, vehicle.hgv ? 1 : 0, sp.join(","), reg ? reg.sig : ""].join("|");
     const bike = vmax <= 30;
     const t = new Float32Array(g.A).fill(Infinity);
+    const td = new Float32Array(g.A).fill(Infinity); // same, but also through destination-only streets (first / last piece of a leg)
     const usable = new Uint8Array(g.E);
     for (let e = 0; e < g.E; e++) {
       const cls = g.ecls[e], name = g.classes[cls];
       if (bike && (name.startsWith("motorway") || name.startsWith("trunk"))) continue;
       if (vehicle.hgv && (g.eflags[e] & 2)) continue;
+      // regulation layer (js/regulations.js): limits the vehicle exceeds close the street for good; arcs found illegal at their
+      // arrival time in an earlier planning pass are closed too (reg.blocked)
+      if (reg && reg.closed && reg.closed[e]) continue;
       let v = g.ems[e] > 0 ? g.ems[e] : sp[cls];
       v = Math.max(5, Math.min(v, vmax));
       const sec = g.elen[e] / (v / 3.6);
-      t[2 * e] = sec;
-      if (!(g.eflags[e] & 1)) t[2 * e + 1] = sec;
+      const okF = !(reg && reg.blocked && reg.blocked.has(2 * e)), okB = !(reg && reg.blocked && reg.blocked.has(2 * e + 1));
+      const destOnly = !!(reg && reg.destOnly && reg.destOnly[e]);
+      if (okF) { td[2 * e] = sec; if (!destOnly) t[2 * e] = sec; }
+      if (!(g.eflags[e] & 1) && okB) { td[2 * e + 1] = sec; if (!destOnly) t[2 * e + 1] = sec; }
       if (g.edgeCore[e]) usable[e] = 1;
     }
-    return { sig, t, usable, vmax };
+    return { sig, t, td, usable, vmax };
   }
 
   // ---------------------------------------------------------------- one-to-all search from a snapped point
   function search(g, prof, pt, dist, dm, prev, heap) {
     dist.fill(Infinity); prev.fill(-2);
-    const e = pt.e, f = pt.f, t = prof.t;
+    const e = pt.e, f = pt.f, t = prof.t, td = prof.td;
     heap.n = 0;
-    const tF = t[2 * e], tB = t[2 * e + 1];
+    const tF = td[2 * e], tB = td[2 * e + 1];
     if (tF !== Infinity) { const b = g.eb[e]; dist[b] = (1 - f) * tF; dm[b] = (1 - f) * g.elen[e]; prev[b] = -1; heap.push(dist[b], b); }
     if (tB !== Infinity) {
       const a = g.ea[e], c = f * tB;
@@ -256,10 +262,10 @@
    * points: [{lat, lon}]. Returns a matrix object; entry (i, j) is the fastest drive i -> j.
    * T: seconds at the speed limit (divide by urban_speed_factor for the real time), M: metres.
    */
-  function matrix(P, vehicle, pointLL, key) {
+  function matrix(P, vehicle, pointLL, key, reg) {
     const g = build();
     if (!g) return null;
-    const prof = profile(g, P, vehicle);
+    const prof = profile(g, P, vehicle, reg);
     const ck = prof.sig + "#" + key;
     if (cache.has(ck)) { const m = cache.get(ck); cache.delete(ck); cache.set(ck, m); return m; }
     const n = pointLL.length;
@@ -270,7 +276,7 @@
     const T = new Float32Array(n * n).fill(Infinity), M = new Float32Array(n * n), side = new Uint8Array(n * n);
     const prev = new Int32Array(n * g.N);
     const dist = new Float64Array(g.N), dm = new Float32Array(g.N), heap = new Heap(g.A + 16);
-    const t = prof.t;
+    const t = prof.t, td = prof.td;
     let unreachable = 0;
     for (let i = 0; i < n; i++) {
       const pi = pts[i];
@@ -284,7 +290,7 @@
         if (i === j) { T[o] = 0; M[o] = 0; continue; }
         const e = pj.e, f = pj.f;
         let bt = Infinity, bm = 0, bs = 0;
-        const tF = t[2 * e], tB = t[2 * e + 1];
+        const tF = td[2 * e], tB = td[2 * e + 1];
         if (tF !== Infinity) {
           const c = dist[g.ea[e]] + f * tF;
           if (c < bt) { bt = c; bm = dm[g.ea[e]] + f * g.elen[e]; bs = 0; }
@@ -344,13 +350,13 @@
    * Street geometry of the fastest drive i -> j: { pts: [[lat, lon]], sec: cumulative seconds at the speed limit
    * for each point }. sec ends at mat.T[i*n+j].
    */
-  function legPath(mat, i, j) {
-    const g = mat.g, n = mat.n, pi = mat.pts[i], pj = mat.pts[j], t = mat.prof.t;
+  /** Road pieces of the fastest drive i -> j: [[edge, f0, f1, dir]] (dir 0 = a->b, 1 = b->a), or null. */
+  function piecesOf(mat, i, j) {
+    const g = mat.g, n = mat.n, pi = mat.pts[i], pj = mat.pts[j], t = mat.prof.td;
     if (!pi || !pj || i === j) return null;
-    const o = i * n + j, total = mat.T[o];
-    if (!isFinite(total)) return null;
-    const pts = [], mm = [], secPerM = [];
-    const pieces = []; // {e, f0, f1, dir}
+    const o = i * n + j;
+    if (!isFinite(mat.T[o])) return null;
+    const pieces = [];
     const side = mat.side[o];
     if (side >= 2) {
       pieces.push([pi.e, pi.f, pj.f, side === 2 ? 0 : 1]);
@@ -366,6 +372,34 @@
       // end piece: from the last junction to the target point
       if (side === 0) pieces.push([pj.e, 0, pj.f, 0]); else pieces.push([pj.e, 1, pj.f, 1]);
     }
+    return pieces;
+  }
+
+  /**
+   * Arcs of the fastest drive i -> j with the seconds (at the speed limit, before urban_speed_factor) at which each is entered:
+   * [{ e, dir, s0, s1, first, last }]. Used to check time-dependent regulations at the real arrival time on every street.
+   */
+  function legArcs(mat, i, j) {
+    const pieces = piecesOf(mat, i, j);
+    if (!pieces) return null;
+    const t = mat.prof.td, out = [];
+    let clock = 0;
+    pieces.forEach(([e, f0, f1, dir], k) => {
+      const arcT = t[2 * e + dir], dur = arcT === Infinity ? 0 : arcT * Math.abs(f1 - f0);
+      out.push({ e, dir, s0: clock, s1: clock + dur, first: k === 0, last: k === pieces.length - 1 });
+      clock += dur;
+    });
+    const k = clock > 0 ? mat.T[i * mat.n + j] / clock : 1;
+    for (const a of out) { a.s0 *= k; a.s1 *= k; }
+    return out;
+  }
+
+  function legPath(mat, i, j) {
+    const g = mat.g, n = mat.n, pi = mat.pts[i], pj = mat.pts[j], t = mat.prof.td;
+    const pieces = piecesOf(mat, i, j);
+    if (!pieces) return null;
+    const o = i * n + j, total = mat.T[o];
+    const pts = [], mm = [];
     const secs = [];
     let clock = 0;
     for (const [e, f0, f1, dir] of pieces) {
@@ -385,9 +419,15 @@
     return { pts, sec: secs.map((x) => x * k), meters: mat.M[o] };
   }
 
+  /** Nearest road piece of the whole drivable network (also streets a vehicle may not use): { e, f, d metres } or null. */
+  function nearest(lat, lon) {
+    const g = build();
+    return g ? snap(g, lat, lon, null) : null;
+  }
+
   window.CSTRoads = {
     available: () => !!build(),
-    matrix, legPath, build,
+    matrix, legPath, legArcs, nearest, build,
     stats() { const g = build(); return g ? { nodes: g.N, edges: g.E, km: g.totalKm, core: g.core.reduce((s, x) => s + x, 0) } : null; },
     classNames: NAMES,
   };
