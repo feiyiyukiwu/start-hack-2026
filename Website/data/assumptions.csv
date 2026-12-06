@@ -40,7 +40,7 @@ max_shift_h,9,h,"Public rule (Swiss ARV 1), team sheet 'CST vs Road TCO Model', 
 road_access_speed_kmh,60,km/h,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",motorway/rural speed of the road benchmark
 road_edge_to_centre_km,5,km,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",road benchmark: city edge to service area centre
 road_tour_start_h,5,clock h,"Team decision, team sheet 'CST vs Road TCO Model', tab Inputs",05:00 = end of the HGV night ban
-road_bundle_shippers,0,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",1 = road carrier also bundles shippers; status quo is 0
+road_bundle_shippers,1,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs; default 1 = fair benchmark (the direct truck leaves the same consolidation hub where all shippers' goods are already together)","1 = the direct truck also delivers all goods together from the consolidation hub (default, like-for-like with the bundled CST fleet); 0 = status quo, each wholesaler's own truck per good (shows the bundling gain, which belongs to the consolidation hub, not to CST)"
 lm_start_h,4,clock h,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",vans up to 3.5 t may start at night; city noise rules apply
 ebike_own_cost_chf_h,2,CHF/h,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","e-cargo bike excl. rider (about CHF 12k bike, 4 y, service)"
 switch_congestion,1,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",congestion surcharge on tours

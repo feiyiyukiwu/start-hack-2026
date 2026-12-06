@@ -11,17 +11,19 @@
       { n: "main_haul_price_chf_eup", label: "Main-haul price M (funicular)", tag: "Funicular", min: 0, max: 60, step: 0.5, key: true },
       { n: "demand_factor", label: "Demand factor (district)", tag: "Demand", min: 0.25, max: 3, step: 0.05, mode: "routed", key: true },
       { n: "drop_scale", label: "Delivery every n days (bigger drops)", tag: "Demand", min: 1, max: 10, step: 1, mode: "routed", key: true },
-      { n: "shippers_bundled", label: "Shippers bundled N", tag: "Demand", min: 1, max: 10, step: 1, key: true },
-      { n: "lm_bundling", label: "Bundle all shippers in one fleet", tag: "Demand", kind: "switch", mode: "routed", key: true },
       { n: "wage_factor", label: "Wage factor (driver + staff)", tag: "Costs", min: 0.6, max: 1.6, step: 0.05, mode: "routed", key: true },
       { n: "handling_cost_chf_per_step", label: "Handling cost per step", tag: "Hubs", min: 0, max: 15, step: 0.05, key: true },
       { n: "daily_volume_per_shipper", label: "Daily volume per shipper", tag: "Demand", min: 10, max: 1500, step: 10, mode: "formula", key: true },
-      { n: "drop_size_eup", label: "Pallets per stop (drop size)", tag: "Demand", min: 0.25, max: 15, step: 0.25, key: true },
+      { n: "drop_size_eup", label: "Pallets per stop (drop size)", tag: "Demand", min: 0.5, max: 15, step: 0.5, key: true },
     ] },
-    { id: "demand", title: "Demand & bundling", tag: "Demand", items: [
-      { n: "address_overlap_share", label: "Address overlap between shippers", min: 0, max: 1, step: 0.05 },
-      { n: "bundling_even_split", label: "Unbundled: every shipper serves every customer", kind: "switch", mode: "routed" },
-      { n: "road_bundle_shippers", label: "Direct trucks also bundle shippers", kind: "switch" },
+    { id: "bundling", title: "Goods & bundling", tag: "Bundling", open: true, items: [
+      { n: "multi_goods", label: "Multiple goods (off: ambient groceries only)", tag: "Bundling", kind: "switch", key: true },
+      { n: "lm_bundling", label: "Bundling (off: each good has its own wholesaler fleet)", tag: "Bundling", kind: "switch", key: true },
+      { n: "road_bundle_shippers", label: "↳ Direct trucks bundle too", tag: "Bundling", kind: "switch", sub: true, key: true },
+      { n: "address_overlap_share", label: "Address overlap between goods (sheet formula, bundled)", tag: "Bundling", min: 0, max: 1, step: 0.05, mode: "formula" },
+    ] },
+    { id: "demand", title: "Demand", tag: "Demand", items: [
+      { n: "shippers_bundled", label: "Reference shippers N (total demand = N × volume)", min: 1, max: 10, step: 1 },
       { n: "service_area_km2", label: "Service area", min: 0.5, max: 60, step: 0.5, mode: "formula" },
       { n: "route_constant_k", label: "Route constant k", min: 0.3, max: 2, step: 0.01, mode: "formula" },
       { n: "stop_distance_override_km", label: "Stop distance override (0 = formula)", min: 0, max: 10, step: 0.1, mode: "formula" },
@@ -140,6 +142,7 @@
     { id: "bike", label: "E-cargo bikes", desc: "Last mile on e-cargo bikes", sc: { lm_vehicle: "E-cargo bike" } },
     { id: "lowhandling", label: "Automated handling", desc: "CST's low handling cost per step", fromParam: { handling_cost_chf_per_step: "handling_cost_low_chf_per_step" } },
     { id: "nobundle", label: "No bundling", desc: "Every shipper runs its own fleet", p: { lm_bundling: 0 } },
+    { id: "onegood", label: "One good", desc: "Ambient groceries only, one wholesaler", p: { multi_goods: 0 } },
     { id: "bigdrops", label: "Bigger drops", desc: "Deliver every 3rd day (3× drop size)", p: { drop_scale: 3 }, scale: { drop_size_eup: 3 } },
   ];
 

@@ -843,8 +843,9 @@
     const road = opts.roads && !opts.hubLatLon
       ? { mat: opts.roads, hubIdx: opts.hub === "edge" ? 1 : 0, urban: P.urban_speed_factor > 0 ? P.urban_speed_factor : 1 } : null;
     const step = P.capacity_rounding_step_eup;
-    const [avgW, chilled] = demandMix(customers, categories);
+    let [avgW, chilled] = demandMix(customers, categories);
     if (!(avgW > 0)) return { ok: false, errors: ["no customer has demand > 0"] };
+    if (P._ambientOnly === 1 && P.weight_kg_groceries_ambient > 0) { avgW = P.weight_kg_groceries_ambient; chilled = 0; } // goods lever off: ambient groceries only
     const cap = capacityUnits(vehicle, step, avgW);
     if (cap < 1) return { ok: false, errors: [`${vehicle.name} cannot carry one ${step}-EUP unit at ${avgW.toFixed(0)} kg/EUP`] };
     const allStops = buildStops(customers, categories, P.drop_scale, P.demand_factor, opts.enabled);
@@ -920,6 +921,9 @@
     } else if (stops.length) {
       if (bundled) {
         fleets = [routeFleet(P, vehicle, stops, hub, cap, step, road, sm, strict, rmode)];
+      } else if (P._goodShares && P._goodShares.length === nShip) {
+        // one wholesaler per good: each fleet carries its good's share of every customer's demand
+        fleets = P._goodShares.map((sh) => routeFleet(P, vehicle, stops.map((s) => Object.assign({}, s, { eup: s.eup * sh })), hub, cap, step, road, sm, strict, rmode));
       } else if (even) {
         const one = routeFleet(P, vehicle, stops.map((s) => Object.assign({}, s, { eup: s.eup / nShip })), hub, cap, step, road, sm, strict, rmode);
         for (const f of ADDITIVE) one.totals[f] *= nShip;

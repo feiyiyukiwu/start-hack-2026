@@ -6,6 +6,7 @@
   const BASE_SC = { road_vehicle: "Truck 18 t, diesel", lm_vehicle: "Delivery van 3.5 t, electric", hub_location: "Inner city" };
   const AREA = window.CSTRouting.districtAreaKm2(D.district);
   const ROUTE_PARAMS = ["drop_scale", "demand_factor", "shippers_bundled", "address_overlap_share", "lm_bundling", "bundling_even_split",
+    "_goodShares", "_ambientOnly", "weight_kg_groceries_ambient",
     "capacity_rounding_step_eup", "stop_service_fixed_min", "stop_service_min_per_eup", "loading_fixed_min", "loading_per_eup_min",
     "max_shift_h", "lm_start_h", "hgv_night_ban_end_h", "routing_detour_factor", "min_driver_shift_h", "offhours_deadline_h",
     "night_start_h", "night_end_h", "hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon",
@@ -416,6 +417,7 @@
   }
   function priced(P, sc, mode, noMix) {
     const future=P._future;
+    P=window.CSTModel.applyLevers(P, mode); // goods + bundling levers -> model / router params
     P=Object.assign({},P, {_policy:state.policy,_regCtx:regCtx("cst",future),night_premium_share:0,night_start_h:23,night_end_h:6});
     if (future) P.hgv_night_ban_end_h=future.nightEnd;
     else P.hgv_night_ban_end_h=5;
@@ -476,26 +478,26 @@
   // ---------------------------------------------------------------- break-even sweeps (sheet formula)
   function sweep(param, xs) {
     return xs.map((x) => {
-      const r = window.CSTModel.evaluate(PE(), D.vehicles, state.sc, { [param]: x });
+      const r = window.CSTModel.evaluate(window.CSTModel.applyLevers(Object.assign({}, PE(), { [param]: x }), "formula"), D.vehicles, state.sc, {});
       return r.ok ? r.m_max : NaN;
     });
   }
   const range = (lo, hi, n) => Array.from({ length: n }, (_, i) => lo + (hi - lo) * i / (n - 1));
   function sweeps() {
-    const P = PE();
+    const P = PE(), PL = window.CSTModel.applyLevers(P, "formula");
     const one = (param, title, xs, unit, xFmt) => {
       const ys = sweep(param, xs);
       const x0 = P[param];
-      const r0 = window.CSTModel.evaluate(P, D.vehicles, state.sc, {});
+      const r0 = window.CSTModel.evaluate(PL, D.vehicles, state.sc, {});
       return { title, xs, ys, x0, y0: r0.ok ? r0.m_max : NaN, unit, xFmt };
     };
-    const stopKm = (() => { const r = window.CSTModel.evaluate(P, D.vehicles, state.sc, {}); return r.ok ? r.detail.dstop_cst : 0.5; })();
+    const stopKm = (() => { const r = window.CSTModel.evaluate(PL, D.vehicles, state.sc, {}); return r.ok ? r.detail.dstop_cst : 0.5; })();
     const sd = one("stop_distance_override_km", "vs. distance between stops (km)", range(0.1, 4, 40), "km between stops");
     sd.x0 = P.stop_distance_override_km > 0 ? P.stop_distance_override_km : stopKm;
     return [
       one("drop_size_eup", "vs. pallets per stop", range(0.25, 12, 48), "pallets per stop"),
       one("daily_volume_per_shipper", "vs. daily volume per shipper", range(20, 1200, 60), "pallets/day per shipper"),
-      one("shippers_bundled", "vs. shippers bundled N", range(1, 12, 12), "shippers"),
+      one("shippers_bundled", "vs. reference shippers N (total demand)", range(1, 12, 12), "reference shippers"),
       sd,
     ];
   }
@@ -507,24 +509,15 @@
     return out;
   }
   function compareBundle(cur) {
-    const N = PE().shippers_bundled;
-    if (state.mode === "routed") {
-      if (!(N > 1)) return null;
-      const on = PE().lm_bundling === 1;
-      const alt = priced(Object.assign({}, PE(), { lm_bundling: on ? 0 : 1 }), state.sc, "routed").result;
-      const a = on ? cur : alt, b = on ? alt : cur;
-      const diff = a.ok && b.ok && (!a.policy || a.policy.comparable) && (!b.policy || b.policy.comparable) ? a.cst_cost - b.cst_cost : NaN;
-      return {
-        aTitle: `Bundled: one CST fleet for ${N} shippers`, a, bTitle: `Unbundled: ${N} separate fleets`, b, aOn: on,
-        note: isFinite(diff) ? `Bundling ${diff <= 0 ? "saves" : "costs"} <b>${window.CSTResults.chf(Math.abs(diff))} CHF per pallet</b> in the CST chain: fewer, fuller tours to the same customers.` : "",
-      };
-    }
-    const single = window.CSTModel.evaluate(PE(), D.vehicles, state.sc, { shippers_bundled: 1 });
+    const N = window.CSTModel.applyLevers(PE(), state.mode).shippers_bundled; // number of goods = number of wholesalers
     if (!(N > 1)) return null;
-    const diff = cur.ok && single.ok ? single.cst_cost - cur.cst_cost : NaN;
+    const on = PE().lm_bundling === 1;
+    const alt = priced(Object.assign({}, PE(), { lm_bundling: on ? 0 : 1 }), state.sc, state.mode).result;
+    const a = on ? cur : alt, b = on ? alt : cur;
+    const diff = a.ok && b.ok && (!a.policy || a.policy.comparable) && (!b.policy || b.policy.comparable) ? a.cst_cost - b.cst_cost : NaN;
     return {
-      aTitle: `${N} shippers bundled at the hub`, a: cur, bTitle: "One shipper alone", b: single, aOn: true,
-      note: isFinite(diff) ? `Bundling ${N} shippers saves <b>${window.CSTResults.chf(diff)} CHF per pallet</b> (sheet formula: shared addresses become one stop).` : "",
+      aTitle: `Bundled: one CST fleet for ${N} goods`, a, bTitle: `Unbundled: ${N} wholesaler fleets`, b, aOn: on,
+      note: isFinite(diff) ? `Bundling ${diff <= 0 ? "saves" : "costs"} <b>${window.CSTResults.chf(Math.abs(diff))} CHF per pallet</b> in the CST chain: fewer, fuller tours to the same customers.` : "",
     };
   }
 

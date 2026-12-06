@@ -69,6 +69,37 @@
     return MIX.reduce((s, k) => s + P["share_" + k] * P["weight_kg_" + k], 0);
   }
 
+  /**
+   * Goods + bundling levers -> the parameters the model and the router read.
+   * multi_goods 0: all pallets are ambient groceries, one wholesaler. 1: every product group with a share > 0 is a good,
+   * each good has its own wholesaler (so N = number of goods). Total district demand stays daily_volume_per_shipper x
+   * shippers_bundled (the reference N), whatever the number of goods. lm_bundling 0: every good is delivered by its own
+   * fleet (CST chain); road_bundle_shippers only counts while bundling is on. mode "formula": the sheet formula prices the
+   * unbundled last mile itself (_unbundledLm); in routed mode the router builds one fleet per good (_goodShares).
+   */
+  function applyLevers(P, mode) {
+    if (!P || !("multi_goods" in P)) return P;
+    const Q = Object.assign({}, P);
+    const multi = P.multi_goods === 1;
+    const goods = multi ? MIX.filter((k) => P["share_" + k] > 0) : ["groceries_ambient"];
+    if (!goods.length) return Q; // all shares 0: the input check reports it
+    const n = goods.length, total = P.daily_volume_per_shipper * P.shippers_bundled;
+    if (!multi) for (const k of MIX) Q["share_" + k] = k === "groceries_ambient" ? 1 : 0;
+    const sum = goods.reduce((s, k) => s + Q["share_" + k], 0);
+    const bundled = P.lm_bundling === 1 || n === 1;
+    Object.assign(Q, {
+      shippers_bundled: n,
+      daily_volume_per_shipper: total / n,
+      lm_bundling: bundled ? 1 : 0,
+      road_bundle_shippers: bundled && P.road_bundle_shippers === 1 ? 1 : 0,
+      bundling_even_split: 1, // unbundled: each good serves every customer
+      _goodShares: goods.map((k) => Q["share_" + k] / sum),
+      _ambientOnly: multi ? 0 : 1,
+      _unbundledLm: !bundled && mode === "formula" ? 1 : 0,
+    });
+    return Q;
+  }
+
   /** Hours of [start, start + duration] inside the night window (which wraps past midnight). */
   function nightOverlapH(start, dur, nightStart = 23, nightEnd = 6) {
     if (!(dur > 0)) return 0;
@@ -149,12 +180,13 @@
     const area = g("service_area_km2"), k = g("route_constant_k"), dovr = g("stop_distance_override_km");
     const days = g("operating_days_per_year");
     const total_eup = V * N;
-    const stops_cst = N * (V / d) * (1 - ovl * (N - 1) / N);
+    const unbundled_cst = P._unbundledLm === 1; // every good with its own fleet: no merged addresses, per-wholesaler stop density
+    const stops_cst = unbundled_cst ? N * (V / d) : N * (V / d) * (1 - ovl * (N - 1) / N);
     const drop_cst = total_eup / stops_cst;
     const bundled_road = g("road_bundle_shippers") === 1;
     const drop_road = bundled_road ? drop_cst : d;
     const road_net_stops = bundled_road ? stops_cst : V / d;
-    const dstop_cst = dovr > 0 ? dovr : k * Math.sqrt(area / stops_cst);
+    const dstop_cst = dovr > 0 ? dovr : k * Math.sqrt(area / (unbundled_cst ? V / d : stops_cst));
     const dstop_road = dovr > 0 ? dovr : k * Math.sqrt(area / road_net_stops);
 
     const shares = MIX.map((m) => g("share_" + m));
@@ -466,5 +498,5 @@
     return result;
   }
 
-  window.CSTModel = { evaluate, vehicleCo2KgKm, CO2_INPUTS, nightOverlapH, averageWeightKg, REQUIRED_PARAMS, E_CARGO_BIKE };
+  window.CSTModel = { evaluate, applyLevers, vehicleCo2KgKm, CO2_INPUTS, nightOverlapH, averageWeightKg, REQUIRED_PARAMS, E_CARGO_BIKE };
 })();
