@@ -90,25 +90,7 @@
       <div class="topic-bar" id="topic-bar"></div>
       <div class="groups" id="groups"></div>
     </div>
-
-    <div class="card" id="premium-card"></div>
-    <div class="card" id="opt-card"></div>
-    <div class="card" id="mix-card" hidden></div>
-    <div class="card" id="consol-card" hidden></div>
-
-    <div class="card fleet" id="fleet">
-      <div class="card-eyebrow">Fleet · where is every vehicle</div>
-      <div class="fleet-summary" id="fleet-summary"></div>
-      <div class="fleet-bar">
-        <div class="seg small" id="fleet-filter" role="group" aria-label="Vehicle filter"><button data-f="active" class="on">On the road</button><button data-f="all">All vehicles</button></div>
-        <span class="fine">One vehicle = one driver shift; it can drive several tours. Click a row or a number on the map to see its whole day.</span>
-      </div>
-      <div class="fleet-sel" id="fleet-sel" hidden></div>
-      <div class="table-scroll fleet-table"><table id="fleet-table"></table></div>
-    </div>
   </section>
-
-  <!-- REGULATIONS -->
 
   <!-- 03 RESULTS -->
   <section id="results" class="section">
@@ -208,6 +190,29 @@
       <div class="table-scroll"><table class="inputs" id="inputs-table"></table></div>
     </div>
   </section>
+
+  <!-- PUBLIC DATA: below the results -->
+  <section id="public-data" class="section"><div class="groups" id="public-data-root"></div></section>
+
+  <section id="operations" class="section">
+    <div class="card" id="premium-card"></div>
+    <div class="card" id="opt-card"></div>
+    <div class="card" id="mix-card" hidden></div>
+    <div class="card" id="consol-card" hidden></div>
+
+    <div class="card fleet" id="fleet">
+      <div class="card-eyebrow">Fleet · where is every vehicle</div>
+      <div class="fleet-summary" id="fleet-summary"></div>
+      <div class="fleet-bar">
+        <div class="seg small" id="fleet-filter" role="group" aria-label="Vehicle filter"><button data-f="active" class="on">On the road</button><button data-f="all">All vehicles</button></div>
+        <span class="fine">One vehicle = one driver shift; it can drive several tours. Click a row or a number on the map to see its whole day.</span>
+      </div>
+      <div class="fleet-sel" id="fleet-sel" hidden></div>
+      <div class="table-scroll fleet-table"><table id="fleet-table"></table></div>
+    </div>
+  </section>
+
+  <!-- REGULATIONS -->
 
   <section id="regulations" class="section">
     <div class="section-head">

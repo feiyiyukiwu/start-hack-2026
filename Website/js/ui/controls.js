@@ -111,7 +111,8 @@
       wrap.appendChild(det);
       if (og.origin === "ASSUMPTION") wrap.appendChild(buildCategories(state));
     }
-    wrap.appendChild(buildDataCard());
+    const pubRoot = document.getElementById("public-data-root");
+    if (pubRoot) { pubRoot.innerHTML = ""; pubRoot.appendChild(buildDataCard()); } else wrap.appendChild(buildDataCard());
     applyFilter();
   }
 
