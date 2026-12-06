@@ -27,7 +27,7 @@ Matching rules to the road graph (Website/js/data/roads.js):
   * named segments between two cross streets (Langstrasse, Brauerstrasse -> Dienerstrasse): the OSM ways of that
     street between its shared vertices with the two cross streets.
   * zone rules without a perimeter (Altstadt, H1, K1, L1, C1, S1) and network-wide rules: not tied to edges. They are kept,
-    flagged `needs_matching`, and the engine treats them conservatively (see Website/js/regulations.js).
+    flagged `needs_matching`, and the engine treats them conservatively (see Website/js/routing/regulations.js).
 """
 from __future__ import annotations
 

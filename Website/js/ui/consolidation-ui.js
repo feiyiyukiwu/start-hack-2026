@@ -1,6 +1,6 @@
 /* Consolidation card: how many customers share a vehicle, what that saves against one vehicle journey per customer,
  * the stop order of each tour (with the load left after every delivery) and the trade-off between time, cost and CO2.
- * All numbers come from the planner (js/routing.js); nothing is estimated here. */
+ * All numbers come from the planner (js/routing/routing.js); nothing is estimated here. */
 (function () {
   "use strict";
   const W = { time: 1, cost: 0, co2: 0 }; // sequence weights; default = shortest route time only (the earlier behaviour)

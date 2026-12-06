@@ -1,6 +1,6 @@
 /* Route optimiser card: switch, fleet, parameters, how the algorithm works (with the live numbers), the learning curve,
  * one row per vehicle type and one row per delivery (load carriers, vehicle, window, arrival, effort, why).
- * Every number comes from js/optimizer.js; nothing is estimated here. */
+ * Every number comes from js/routing/optimizer.js; nothing is estimated here. */
 (function () {
   "use strict";
   const ui = { filter: "all", all: false, sort: "per" };

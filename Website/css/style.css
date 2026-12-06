@@ -53,8 +53,8 @@ button { font: inherit; color: inherit; }
 .brand-text em { font-style: normal; font-weight: 500; color: var(--muted); }
 .live { display: flex; align-items: center; gap: 22px; margin-left: auto; }
 .live-item { display: flex; flex-direction: column; line-height: 1.15; }
-.live-item span { font: 500 10px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
-.live-item b { font-size: 17px; font-weight: 700; }
+.live-item span { font: 500 12px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.live-item b { font-size: 28px; font-weight: 700; }
 .live-item.road b { color: var(--amber); }
 .live-item.cst b { color: var(--mint); }
 .verdict {
@@ -199,6 +199,7 @@ input[type=search] { width: 240px; }
 .var { padding: 10px 0; border-bottom: 1px dashed var(--line); }
 .var.hidden { display: none; }
 .var.inactive { opacity: .42; }
+.var.sub { margin-left: 18px; border-left: 2px solid var(--line); padding-left: 10px; }
 .var-top { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
 .var-name { flex: 1 1 140px; min-width: 0; font-size: 13.5px; color: var(--text); cursor: help; }
 .var-unit { color: var(--dim); font-size: 12px; }
@@ -559,3 +560,10 @@ tr.opt-row.costly td:nth-child(8) b, .warn { color: var(--amber); }
 .opt-pgrid input { width: 86px; }
 .opt-pgrid input.own { border-color: var(--mint); }
 .opt-curve .final { fill: #fff; stroke: var(--mint); stroke-width: 2; }
+
+/* Levers sit directly under the map */
+.levers-under-map { margin-top: 22px; }
+
+/* bigger live headline */
+.live { gap: 30px; }
+.verdict { font-size: 14px; padding: 9px 16px; }

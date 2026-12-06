@@ -6,10 +6,17 @@
   const BASE_SC = { road_vehicle: "Truck 18 t, diesel", lm_vehicle: "Delivery van 3.5 t, electric", hub_location: "Inner city" };
   const AREA = window.CSTRouting.districtAreaKm2(D.district);
   const ROUTE_PARAMS = ["drop_scale", "demand_factor", "shippers_bundled", "address_overlap_share", "lm_bundling", "bundling_even_split",
+    "_goodShares", "_ambientOnly", "weight_kg_groceries_ambient",
     "capacity_rounding_step_eup", "stop_service_fixed_min", "stop_service_min_per_eup", "loading_fixed_min", "loading_per_eup_min",
     "max_shift_h", "lm_start_h", "hgv_night_ban_end_h", "routing_detour_factor", "min_driver_shift_h", "offhours_deadline_h",
     "night_start_h", "night_end_h", "hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon",
-    "routing_use_roads", "urban_speed_factor", ...Object.keys(D.params).filter((k) => k.startsWith("speed_kmh_"))];
+    "routing_use_roads", "urban_speed_factor", "premium_delivery", "premium_start_h", "premium_deadline_h", "premium_surcharge_chf_per_pallet", "hub_preload",
+    ...Object.keys(D.params).filter((k) => k.startsWith("speed_kmh_"))];
+  /** Plan cache key part of the routing inputs. The premium inputs count only while premium delivery is on (and never for the
+   *  direct truck, which has premium_delivery 0): a new key starts from the street memory of that moment, so an input that
+   *  changes nothing must not create one. */
+  const PREMIUM_INPUTS = new Set(["premium_start_h", "premium_deadline_h", "premium_surcharge_chf_per_pallet"]);
+  const routeKey = (P) => ROUTE_PARAMS.map((n) => (P.premium_delivery !== 1 && PREMIUM_INPUTS.has(n) ? null : P[n]));
 
   const WB = D.workbook || null;
   /** Rank-1 hub of each group is the default (project workbook); rank 2 can be picked on the map or in the hub card. */
@@ -23,7 +30,7 @@
   function defaultMix() {
     return { on: false, streetRule: true, vehicles: ["Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
   }
-  /** Route optimiser (js/optimizer.js): on by default; which vehicle types it may use. Its parameters are the opt_* rows of
+  /** Route optimiser (js/routing/optimizer.js): on by default; which vehicle types it may use. Its parameters are the opt_* rows of
    *  Website/data/assumptions.csv and live in state.P like every other input. */
   const OPT_PARAMS = Object.keys(D.params).filter((k) => k.startsWith("opt_"));
   function defaultOpt() {
@@ -43,7 +50,7 @@
     return out;
   }
   const state = {
-    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(), opt: defaultOpt(), custOff: {}, custKg: {},
+    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(), opt: defaultOpt(), custOff: {}, custKg: {}, hideOff: false,
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
     // regulation layer: planning day (0 = Monday), public holiday flag and the permits recorded as valid (workbook permit IDs)
     reg: { enabled: true, day: 1, holiday: false, permits: [], pick: null }, policy: window.CSTPolicy.defaults(),
@@ -75,12 +82,13 @@
    * switch, so every control, chart and map reads the page that is on screen. "Test page" is the reference page
    * and always starts from the base data; the other pages are kept in localStorage (when the browser allows it). */
   const PAGES_KEY = "cst-pages-v1", MAX_PAGES = 8;
+  let shippedSeen = []; // names of shipped pages already offered to this browser
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const pages = [{ id: 1, name: "Test page", snap: null }];
   let curPage = 0, nextPageId = 2, confirmDelete = null, renaming = false, saveTimer = null;
 
   function snapshot() {
-    return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, opt: state.opt, enabled: state.enabled, custOff: state.custOff, custKg: state.custKg,
+    return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, opt: state.opt, enabled: state.enabled, custOff: state.custOff, custKg: state.custKg, hideOff: state.hideOff,
       cats: state.cats, reg: state.reg, policy: state.policy, wtp: { offered: wtp.offered, payers: wtp.payers, streams: wtp.streams }, notes: extraNotes });
   }
   function syncChips() {
@@ -112,7 +120,7 @@
     state.opt = cleanOpt(s.opt);
     state.enabled = Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), clone(s.enabled || {}));
     state.cats = Object.assign(deepCats(), clone(s.cats || {}));
-    state.custOff = clone(s.custOff || {}); state.custKg = clone(s.custKg || {});
+    state.custOff = clone(s.custOff || {}); state.custKg = clone(s.custKg || {}); state.hideOff = s.hideOff === true;
     state.reg = Object.assign({enabled:true, day:1, holiday:false, permits:[], pick:null}, clone(s.reg || {}));
     state.policy = Object.assign(window.CSTPolicy.defaults(), clone(s.policy || {}));
     for(const side of ["direct","cst"]) state.policy[side]=window.CSTPolicy.settings(state.policy,side);
@@ -134,10 +142,16 @@
     try {
       pages[curPage].snap = snapshot();
       const extra = pages.slice(1).map((p) => ({ id: p.id, name: p.name, snap: p.snap }));
-      localStorage.setItem(PAGES_KEY, JSON.stringify({ next: nextPageId, pages: extra }));
+      localStorage.setItem(PAGES_KEY, JSON.stringify({ next: nextPageId, pages: extra, shipped: shippedSeen.length ? shippedSeen : (D.pages || []).map((o) => o.name) }));
     } catch (e) { /* private window or storage blocked: pages just last until reload */ }
   }
   function savePagesSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(savePages, 400); }
+  /** Pilot-style pages list the workbook IDs of the customers they keep; every other customer is switched off. */
+  function offExcept(ids) {
+    const keep = new Set(ids), off = {};
+    D.customers.forEach((c, i) => { const d = D.workbook && D.workbook.detail && D.workbook.detail[i]; if (!d || !keep.has(d.id)) off[i] = true; });
+    return off;
+  }
   /** Full snapshot from a stored page of js/data/pages.js: base data plus the stored differences. */
   function seedSnap(o) {
     const w = clone(CONTENT.WTP);
@@ -146,7 +160,7 @@
       preset: o.preset === undefined ? null : o.preset, hubSel: Object.assign(defaultHubSel(), o.hubSel || {}), dropLever: o.dropLever === true,
       mix: Object.assign(defaultMix(), o.mix || {}), opt: cleanOpt(o.opt),
       enabled: Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), o.enabled || {}),
-      cats: Object.assign(deepCats(), o.cats || {}), custOff: o.custOff || {}, custKg: o.custKg || {}, reg:o.reg,policy:o.policy,
+      cats: Object.assign(deepCats(), o.cats || {}), custOff: o.onlyCustomers ? offExcept(o.onlyCustomers) : (o.custOff || {}), custKg: o.custKg || {}, hideOff: o.hideOff === true, reg: o.reg, policy: o.policy,
       wtp: o.wtp || { offered: w.services.map(() => true), payers: w.payers, streams: w.streams }, notes: o.notes || [],
     };
   }
@@ -158,6 +172,7 @@
     const out = pages.slice(1).filter((p) => p.snap).map((p) => {
       const s = p.snap, o = { name: p.name, P: diff(s.P, BASE), sc: s.sc, mode: s.mode, preset: s.preset, hubSel: s.hubSel, dropLever: s.dropLever, mix: s.mix, opt: s.opt, enabled: s.enabled, reg:s.reg,policy:s.policy, notes: s.notes };
       if (s.custOff && Object.keys(s.custOff).length) o.custOff = s.custOff;
+      if (s.hideOff) o.hideOff = true;
       if (s.custKg && Object.keys(s.custKg).length) o.custKg = s.custKg;
       const c = diff(s.cats, D.categories);
       if (Object.keys(c).length) o.cats = c;
@@ -178,10 +193,25 @@
         if (p && typeof p.name === "string" && validSnap(p.snap)) pages.push({ id: +p.id || nextPageId, name: p.name.slice(0, 30), snap: p.snap });
       }
       nextPageId = Math.max(nextPageId, +data.next || 0, ...pages.map((p) => p.id + 1));
+      addNewShippedPages(data.shipped);
     } catch (e) { /* ignore a damaged save */ }
+  }
+  /** A browser with saved pages still gets a page that was added to js/data/pages.js later, once (a page the user deleted stays deleted). */
+  function addNewShippedPages(offered) {
+    const seen = Array.isArray(offered) ? offered.slice() : ["Page 2"]; // saves from before this list was kept: only Page 2 had shipped
+    for (const o of (D.pages || []).slice(0, MAX_PAGES - 1)) {
+      if (!o || typeof o.name !== "string" || seen.includes(o.name)) continue;
+      seen.push(o.name);
+      try {
+        const snap = seedSnap(o);
+        if (pages.length < MAX_PAGES && validSnap(snap) && !pages.some((p) => p.name === o.name)) pages.push({ id: nextPageId++, name: o.name.slice(0, 30), snap });
+      } catch (e) { /* skip a damaged entry */ }
+    }
+    shippedSeen = seen;
   }
   /** First visit in this browser: start with the pages that ship in js/data/pages.js. */
   function seedPages() {
+    shippedSeen = (D.pages || []).map((o) => o.name);
     for (const o of (D.pages || []).slice(0, MAX_PAGES - 1)) {
       try {
         const snap = seedSnap(o);
@@ -366,7 +396,7 @@
   };
   function getPlan(P, lmVehicle, hubLocation, noMix) {
     const useMix = mixActive() && !noMix, useOpt = optActive() && !noMix;
-    const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats, state.custOff, state.custKg, state.dropLever ? P.drop_size_eup : 0,
+    const key = JSON.stringify([lmVehicle, hubLocation, routeKey(P), state.enabled, state.cats, state.custOff, state.custKg, state.dropLever ? P.drop_size_eup : 0,
       useMix ? [state.mix.vehicles, state.mix.streetRule, P.opt_street_rule_exempt_eup] : 0, useOpt ? [optVehicles(lmVehicle).map((v) => v.name), OPT_PARAMS.map((n) => P[n]), state.mix.streetRule] : 0,
       regOn() ? [P._regCtx || regCtx(),state.policy,P._future] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
     if (planCache.has(key)) return planCache.get(key);
@@ -387,9 +417,9 @@
   function getDirectPlan(P,sc) {
     if (!regOn() || P.routing_use_roads!==1) return null;
     const v=D.vehicles[sc.road_vehicle], inp=planInputs(P), ctx=regCtx("direct",P._future);
-    const DP=Object.assign({},P,{lm_start_h:P.road_tour_start_h, lm_bundling:P.road_bundle_shippers, _policySide:"direct",_regCtx:ctx,
+    const DP=Object.assign({},P,{lm_start_h:P.road_tour_start_h, lm_bundling:P.road_bundle_shippers, _policySide:"direct",_regCtx:ctx, premium_delivery:0, // premium early delivery is a CST offer
       _directTrunkMin:P.road_main_distance_km/P.road_access_speed_kmh*60});
-    const key=JSON.stringify([v.name,ROUTE_PARAMS.map(n=>DP[n]),DP.road_bundle_shippers,DP._directTrunkMin,DP.road_main_distance_km,ctx,state.policy,state.enabled,state.cats,state.custOff,state.custKg,state.dropLever?P.drop_size_eup:0]);
+    const key=JSON.stringify([v.name,routeKey(DP),DP.road_bundle_shippers,DP._directTrunkMin,DP.road_main_distance_km,ctx,state.policy,state.enabled,state.cats,state.custOff,state.custKg,state.dropLever?P.drop_size_eup:0]);
     if(directCache.has(key))return directCache.get(key);
     const memory=memoryFor("direct|"+key);
     const out=window.CSTRouting.planLegal(DP,v,inp.customers,inp.cats,{hub:"edge",enabled:state.enabled,regs:{ctx,kreis:activeKreis(),dest:destOf,candidates:[],proxy:proxyCost(DP)},
@@ -410,6 +440,7 @@
   }
   function priced(P, sc, mode, noMix) {
     const future=P._future;
+    P=window.CSTModel.applyLevers(P, mode); // goods + bundling levers -> model / router params
     P=Object.assign({},P, {_policy:state.policy,_regCtx:regCtx("cst",future),night_premium_share:0,night_start_h:23,night_end_h:6});
     if (future) P.hgv_night_ban_end_h=future.nightEnd;
     else P.hgv_night_ban_end_h=5;
@@ -470,26 +501,26 @@
   // ---------------------------------------------------------------- break-even sweeps (sheet formula)
   function sweep(param, xs) {
     return xs.map((x) => {
-      const r = window.CSTModel.evaluate(PE(), D.vehicles, state.sc, { [param]: x });
+      const r = window.CSTModel.evaluate(window.CSTModel.applyLevers(Object.assign({}, PE(), { [param]: x }), "formula"), D.vehicles, state.sc, {});
       return r.ok ? r.m_max : NaN;
     });
   }
   const range = (lo, hi, n) => Array.from({ length: n }, (_, i) => lo + (hi - lo) * i / (n - 1));
   function sweeps() {
-    const P = PE();
+    const P = PE(), PL = window.CSTModel.applyLevers(P, "formula");
     const one = (param, title, xs, unit, xFmt) => {
       const ys = sweep(param, xs);
       const x0 = P[param];
-      const r0 = window.CSTModel.evaluate(P, D.vehicles, state.sc, {});
+      const r0 = window.CSTModel.evaluate(PL, D.vehicles, state.sc, {});
       return { title, xs, ys, x0, y0: r0.ok ? r0.m_max : NaN, unit, xFmt };
     };
-    const stopKm = (() => { const r = window.CSTModel.evaluate(P, D.vehicles, state.sc, {}); return r.ok ? r.detail.dstop_cst : 0.5; })();
+    const stopKm = (() => { const r = window.CSTModel.evaluate(PL, D.vehicles, state.sc, {}); return r.ok ? r.detail.dstop_cst : 0.5; })();
     const sd = one("stop_distance_override_km", "vs. distance between stops (km)", range(0.1, 4, 40), "km between stops");
     sd.x0 = P.stop_distance_override_km > 0 ? P.stop_distance_override_km : stopKm;
     return [
       one("drop_size_eup", "vs. pallets per stop", range(0.25, 12, 48), "pallets per stop"),
       one("daily_volume_per_shipper", "vs. daily volume per shipper", range(20, 1200, 60), "pallets/day per shipper"),
-      one("shippers_bundled", "vs. shippers bundled N", range(1, 12, 12), "shippers"),
+      one("shippers_bundled", "vs. reference shippers N (total demand)", range(1, 12, 12), "reference shippers"),
       sd,
     ];
   }
@@ -501,24 +532,15 @@
     return out;
   }
   function compareBundle(cur) {
-    const N = PE().shippers_bundled;
-    if (state.mode === "routed") {
-      if (!(N > 1)) return null;
-      const on = PE().lm_bundling === 1;
-      const alt = priced(Object.assign({}, PE(), { lm_bundling: on ? 0 : 1 }), state.sc, "routed").result;
-      const a = on ? cur : alt, b = on ? alt : cur;
-      const diff = a.ok && b.ok && (!a.policy || a.policy.comparable) && (!b.policy || b.policy.comparable) ? a.cst_cost - b.cst_cost : NaN;
-      return {
-        aTitle: `Bundled: one CST fleet for ${N} shippers`, a, bTitle: `Unbundled: ${N} separate fleets`, b, aOn: on,
-        note: isFinite(diff) ? `Bundling ${diff <= 0 ? "saves" : "costs"} <b>${window.CSTResults.chf(Math.abs(diff))} CHF per pallet</b> in the CST chain: fewer, fuller tours to the same customers.` : "",
-      };
-    }
-    const single = window.CSTModel.evaluate(PE(), D.vehicles, state.sc, { shippers_bundled: 1 });
+    const N = window.CSTModel.applyLevers(PE(), state.mode).shippers_bundled; // number of goods = number of wholesalers
     if (!(N > 1)) return null;
-    const diff = cur.ok && single.ok ? single.cst_cost - cur.cst_cost : NaN;
+    const on = PE().lm_bundling === 1;
+    const alt = priced(Object.assign({}, PE(), { lm_bundling: on ? 0 : 1 }), state.sc, state.mode).result;
+    const a = on ? cur : alt, b = on ? alt : cur;
+    const diff = a.ok && b.ok && (!a.policy || a.policy.comparable) && (!b.policy || b.policy.comparable) ? a.cst_cost - b.cst_cost : NaN;
     return {
-      aTitle: `${N} shippers bundled at the hub`, a: cur, bTitle: "One shipper alone", b: single, aOn: true,
-      note: isFinite(diff) ? `Bundling ${N} shippers saves <b>${window.CSTResults.chf(diff)} CHF per pallet</b> (sheet formula: shared addresses become one stop).` : "",
+      aTitle: `Bundled: one CST fleet for ${N} goods`, a, bTitle: `Unbundled: ${N} wholesaler fleets`, b, aOn: on,
+      note: isFinite(diff) ? `Bundling ${diff <= 0 ? "saves" : "costs"} <b>${window.CSTResults.chf(Math.abs(diff))} CHF per pallet</b> in the CST chain: fewer, fuller tours to the same customers.` : "",
     };
   }
 
@@ -546,7 +568,7 @@
     window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
     const busy = document.getElementById("road-busy");
     if (busy) busy.hidden = true;
-    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, custOff: state.custOff, selectedCustomer: window.CSTCustDemand ? window.CSTCustDemand.selected() : null, P: PEcur });
+    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, custOff: state.custOff, hideOff: state.hideOff, selectedCustomer: window.CSTCustDemand ? window.CSTCustDemand.selected() : null, P: PEcur });
     if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r, effState);
     renderMixCard(out.plan, r);
@@ -554,6 +576,7 @@
       lmVehicle: effState.sc.lm_vehicle, onChange: () => { state.preset = null; renderPageBar(); schedule(); },
       select: (i) => { if (window.CSTCustDemand) window.CSTCustDemand.select(i, false); window.CSTMap.setCustomerView(state.custOff, i); } });
     if (window.CSTConsol) window.CSTConsol.render({ plan: out.plan, onChange: schedule });
+    if (window.CSTPremiumUI) window.CSTPremiumUI.render({ state, plan: out.plan, result: r, routed: state.mode === "routed", onChange: () => { state.preset = null; renderPageBar(); schedule(); } });
     if (window.CSTCustDemand) {
       const lv = D.vehicles[effState.sc.lm_vehicle];
       window.CSTCustDemand.render({ state, cats: state.cats, plan: out.plan, vehicle: lv, step: PEcur.capacity_rounding_step_eup || 0.5,

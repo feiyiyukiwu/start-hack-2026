@@ -184,7 +184,7 @@
   function buildVar(it, state) {
     const p = D().params[it.n];
     const div = document.createElement("div");
-    div.className = "var"; div.dataset.name = it.n; div.dataset.search = (it.label + " " + it.n + " " + p.origin + " " + (it.tag || "")).toLowerCase();
+    div.className = "var" + (it.sub ? " sub" : ""); div.dataset.name = it.n; div.dataset.search = (it.label + " " + it.n + " " + p.origin + " " + (it.tag || "")).toLowerCase();
     const badge = `<span class="badge ${p.origin === "CST" ? "cst" : "asm"}">${p.origin === "CST" ? "CST" : "ASSUMPTION"}</span>`;
     const modeBadge = it.mode ? `<span class="badge mode">${it.mode === "routed" ? "MAP ROUTING" : "SHEET FORMULA"}</span>` : "";
     const unit = it.clock ? "clock h" : p.unit || "";
@@ -260,7 +260,10 @@
       div.classList.toggle("inactive", !!inactive);
       div.querySelector(".hint").textContent = inactive
         ? (it.mode === "routed" ? "Only used when the last mile is routed on the map" : "Routed mode: set by the map district instead")
-        : (n === "lm_bundling" && state.P.shippers_bundled <= 1 ? "Only one shipper: nothing to bundle" : "");
+        : n === "lm_bundling" && state.P.multi_goods !== 1 ? "One good (ambient groceries), one wholesaler: nothing to bundle"
+        : n === "road_bundle_shippers" && state.P.lm_bundling !== 1 ? "Bundling is off: direct trucks deliver each good separately too"
+        : n === "road_bundle_shippers" ? (state.P.road_bundle_shippers === 1 ? "On = fair benchmark: the direct truck also carries all goods together from the consolidation hub" : "Off = status quo: each wholesaler's own truck per good (the bundling gain belongs to the consolidation hub, not to CST)")
+        : "";
       if (it.kind === "switch") {
         div.querySelector("input").checked = v === 1;
       } else {

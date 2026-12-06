@@ -18,7 +18,7 @@ Website/js/data/regulations.js                browser data: Kreis 4/5 + network-
 - `vehicle_mapping.csv` is hand-maintained. It maps each website vehicle to a workbook vehicle ID (V04, V05, ...) with weight and dimensions. Every row is labelled ASSUMPTION with its reason; dimensions use the upper end of the workbook's typical range, so a limit is never missed.
 - Kreis 1 is stored in the backend files but is not in the browser data. Activate it only on explicit instruction (change `active_kreis` in the importer).
 
-## Checking logic (`js/regulations.js`, `window.CSTRegs`)
+## Checking logic (`js/routing/regulations.js`, `window.CSTRegs`)
 
 Every check returns one of four statuses: **Compliant**, **Conditional** (needs a permit), **Infeasible**, **Needs verification**. Combination order: Infeasible > Needs verification > Conditional > Compliant. A result is usable only if Compliant, or Conditional with the permit recorded as held.
 
@@ -61,7 +61,7 @@ Interpretation choices (kept conservative):
 
 ## UI
 
-Section "Regulations" (`js/regulations-ui.js`): overall badge, weekday / public-holiday / permit controls, legal start-time adjustments (e.g. vans start 05:30 on a weekday because of the conservative zone bans), the direct-truck baseline, a table per leg, a vehicle table per address with legal windows and citations, a time test that proposes the next legal window, the non-compliant deliveries, and the rules not yet tied to a street. Clicking a customer on the map selects it.
+Section "Regulations" (`js/ui/regulations-ui.js`): overall badge, weekday / public-holiday / permit controls, legal start-time adjustments (e.g. vans start 05:30 on a weekday because of the conservative zone bans), the direct-truck baseline, a table per leg, a vehicle table per address with legal windows and citations, a time test that proposes the next legal window, the non-compliant deliveries, and the rules not yet tied to a street. Clicking a customer on the map selects it.
 
 ## Not (fully) integrated
 
@@ -85,15 +85,15 @@ The complete machine-readable list is `Website/data/regulations/unmatched.json` 
 cp NEW_WORKBOOK.xlsx Website/data/regulations/source/Zurich_Traffic_Regulations_Kreis_1_4_5.xlsx
 cd Website && python3 tools/import_regulations.py
 python3 -m unittest discover tests
-cd .. && bash Website/tools/run-regs-tests.sh
+cd .. && bash Website/tests/run-regs-tests.sh
 ```
 
 Then read `Website/data/regulations/unmatched.json` for new rules to match. If a new vehicle or class appears, add a row to `vehicle_mapping.csv` with a source. After a road-graph change the importer recomputes the matches (a graph signature guards against stale ones).
 
 ## Tests
 
-- `bash Website/tools/run-regs-tests.sh`: headless on macOS (JavaScriptCore), includes the hidden Kreis 1 data. Scenarios A (time), B (vehicle), C (routing), D (district), E (legs), F (night/Sunday/windows), G (uncertainty), H (full plan).
-- `Website/tests-regulations.html`: the same tests in a browser (Kreis 4/5 only).
+- `bash Website/tests/run-regs-tests.sh`: headless on macOS (JavaScriptCore), includes the hidden Kreis 1 data. Scenarios A (time), B (vehicle), C (routing), D (district), E (legs), F (night/Sunday/windows), G (uncertainty), H (full plan).
+- `Website/tests/tests-regulations.html`: the same tests in a browser (Kreis 4/5 only).
 - `python3 -m unittest discover tests` in `Website/`: importer tests (needs numpy and openpyxl).
 
 ## Integrated operating-law and scenario layer

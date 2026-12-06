@@ -16,13 +16,20 @@ and only when the data files are rebuilt, never at runtime.
 
 ```
 Website/
-  index.html, tests.html, tests-regulations.html   the pages (open in a browser)
-  css/, js/                                        the app; runs fully in the browser
-  js/data/*.js                                     GENERATED data the pages load (do not edit by hand)
-  data/                                            source tables the generators read (our ASSUMPTION data,
-                                                   OSM customers, customer and hub sheet, regulation database)
-  tools/                                           generators (PowerShell + Python) and the local server helper
-  tests/                                           Python test of the regulation importer
+  index.html                  the app (open in a browser)
+  serve.ps1                   tiny local web server
+  css/style.css               styles
+  js/
+    core/                     cost model (model.js), page content and presets (content.js), operating policy
+    routing/                  everything that plans the day: road graph (roadnet.js), tours (routing.js),
+                              optimiser (optimizer.js), street rules (regulations.js), vehicle simulation (sim.js)
+    ui/                       map, controls, results, charts, panels (*-ui.js) and app.js, which wires it all
+    data/                     GENERATED data the pages load (do not edit by hand)
+  data/                       source tables the generators read: our ASSUMPTION data, OSM customers,
+                              customer and hub sheet (sheet/), regulation database (regulations/)
+  tools/                      generators (PowerShell + Python)
+  tests/                      tests.html, tests-regulations.html (browser), test-policy.cjs, run-regs-tests.sh
+                              (headless) and the Python test of the regulation importer
 ```
 
 ## Open it
@@ -70,19 +77,20 @@ The hub distances in `hubs.csv` are weighted over the active districts; run `mak
 
 | File | What it does |
 |---|---|
-| `js/model.js` | Cost model, `evaluate()`, covering both formula and routed mode (originally ported from the Python prototype's `costmodel.py`). Never throws; returns `{ok:false, errors}` instead. |
-| `js/routing.js` | In-browser last mile, originally ported from the Python prototype's `lastmile.py` (stops, splitting, bundling, `schedule_shifts`, totals). The tours come from a fast heuristic (sweep per delivery window, nearest neighbour + 2-opt) on straight-line distance × `routing_detour_factor`, not from OR-Tools on the road graph. |
-| `js/content.js` | Control layout, presets, WTP matrix and pilot. The WTP and pilot numbers are team placeholders, labelled ASSUMPTION in the UI. |
-| `js/map.js`, `js/controls.js`, `js/results.js`, `js/charts.js`, `js/app.js` | The UI. |
+| `js/core/model.js` | Cost model, `evaluate()`, covering both formula and routed mode (originally ported from the Python prototype's `costmodel.py`). Never throws; returns `{ok:false, errors}` instead. |
+| `js/routing/routing.js` | In-browser last mile, originally ported from the Python prototype's `lastmile.py` (stops, splitting, bundling, `schedule_shifts`, totals). The tours come from a fast heuristic (sweep per delivery window, nearest neighbour + 2-opt) on straight-line distance × `routing_detour_factor`, not from OR-Tools on the road graph. |
+| `js/core/content.js` | Control layout, presets, WTP matrix and pilot. The WTP and pilot numbers are team placeholders, labelled ASSUMPTION in the UI. |
+| `js/ui/map.js`, `js/ui/controls.js`, `js/ui/results.js`, `js/ui/charts.js`, `js/ui/app.js` | The UI. |
 | `js/data/*.js` | **Generated** from the CSV files (`workbook.js` by `tools/build-sheet.ps1`, `regulations.js` by `tools/import_regulations.py`, `roads.js` by `tools/build-roads.ps1`, the rest by `tools/build-data.ps1`). Do not edit by hand. |
 | `data/` | Source tables for the generators. `assumptions.csv`, `vehicle_assumptions.csv`, `customer_categories.csv` (ASSUMPTION rows, each with a source), `public/` (OSM customers and district outline), `sheet/` (compact customer and hub sheet the site uses), `workbook/` (full workbook import, input of `make-sheet.ps1`), `regulations/` (regulation database). |
 | `js/data/pages.js` | Scenario pages that ship with the repo (Page 2). Stores only the differences from the base data. A browser with no saved pages starts with these; one that has its own keeps them. To update it, run `CSTExportPages()` in the browser console and paste the result into the file. |
-| `js/workbook-ui.js` | Hub-candidate and customers-and-demand panels. |
+| `js/ui/workbook-ui.js` | Hub-candidate and customers-and-demand panels. |
 | `tools/build-data.ps1` | Regenerates `js/data/*.js`. It applies the same rules as `params.py`: one home per name, and a source on every row. |
-| `js/regulations.js`, `js/regulations-ui.js`, `js/data/regulations.js` | Zurich traffic-regulation engine, its panel and its generated data (from the workbook). See [REGULATIONS.md](REGULATIONS.md). |
-| `tests-regulations.html` | Regulation tests A–H in a browser. Headless: `bash Website/tools/run-regs-tests.sh`. |
-| `js/consolidation-ui.js` | Consolidation card: customers sharing a vehicle, before / after against one vehicle journey per customer, stop-order weights (time, cost, CO₂) with the trade-off table, and every tour with the load left after each stop. The logic is in `routeFleet` in `js/routing.js`. |
-| `tests.html` | Golden values from the Python prototype's cost-model tests, plus odd-input and routing checks. Open it in a browser; the title shows PASS/FAIL. |
+| `js/routing/regulations.js`, `js/ui/regulations-ui.js`, `js/data/regulations.js` | Zurich traffic-regulation engine, its panel and its generated data (from the workbook). See [REGULATIONS.md](REGULATIONS.md). |
+| `tests/tests-regulations.html` | Regulation tests A–H in a browser. Headless: `bash Website/tests/run-regs-tests.sh`. |
+| `js/ui/consolidation-ui.js` | Consolidation card: customers sharing a vehicle, before / after against one vehicle journey per customer, stop-order weights (time, cost, CO₂) with the trade-off table, and every tour with the load left after each stop. The logic is in `routeFleet` in `js/routing/routing.js`. |
+| `js/ui/premium-ui.js` | Premium early delivery card: on/off button, surcharge and times, which premium customers were served early. Premium customers = column `premium_early` of `data/sheet/customers.csv` (preferred window opens before 06:00, ASSUMPTION); values = `premium_*` rows of `data/assumptions.csv`. When on, `routeFleet` gives a premium stop the window premium start → deadline on a night-work tour, and the optimiser has an early twin of every vehicle type, so it decides per customer whether the surcharge pays for the extra night tours. The surcharge is a negative line in the CST TCO breakdown. Off = the plan without premium. `hub_preload` (ASSUMPTION): without night work the first tour of a shift leaves at 06:00 already loaded. |
+| `tests/tests.html` | Golden values from the Python prototype's cost-model tests, plus odd-input and routing checks. Open it in a browser; the title shows PASS/FAIL. |
 
 After changing any CSV in the repo-root `data/` or in `Website/data/`, run:
 

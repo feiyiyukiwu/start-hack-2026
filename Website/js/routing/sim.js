@@ -1,9 +1,9 @@
 /* Morning simulation: where is every vehicle at a given minute?
  *
- * Input is the routed plan (js/routing.js): one vehicle = one driver shift, a shift chains several tours.
+ * Input is the routed plan (js/routing/routing.js): one vehicle = one driver shift, a shift chains several tours.
  * For every tour the timeline is exactly the one the planner priced:
  *   load at the hub -> [drive leg, wait for the delivery window if early, unload] per stop -> drive back
- * Drive legs follow the real street geometry (js/roadnet.js) when roads are on, a straight line otherwise.
+ * Drive legs follow the real street geometry (js/routing/roadnet.js) when roads are on, a straight line otherwise.
  * Time along a leg is spread by the speed of each road piece, so a vehicle is slower in a side street than
  * on a main road. Nothing here changes a cost; it only replays the plan.
  */

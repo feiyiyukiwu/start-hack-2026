@@ -49,6 +49,7 @@ foreach ($c in $all) {
     $rc = Num $c.roll_containers_day "$($c.id) roll_containers_day"
     if ($rc -lt 1 -or $rc -ne [math]::Floor($rc)) { throw "$($c.id): roll_containers_day must be a whole number >= 1, not '$($c.roll_containers_day)'" }
     [void](Num $c.lat "$($c.id) lat"); [void](Num $c.lon "$($c.id) lon")
+    if ($c.premium_early -ne 'yes' -and $c.premium_early -ne 'no') { throw "$($c.id): premium_early must be yes or no, not '$($c.premium_early)'" }
 }
 $act = @($all | Where-Object { $active -contains [int]$_.kreis })
 $sm = @($act | Where-Object { $_.category -eq 'supermarket' })
@@ -62,10 +63,11 @@ $tuples = New-Object Collections.Generic.List[object]
 $detail = New-Object Collections.Generic.List[object]
 foreach ($c in @($sm) + @($rest)) {
     $e = Eup $c; $mean = if ($c.category -eq 'supermarket') { $meanS } else { $meanR }
-    $tuples.Add(@((Num $c.lat), (Num $c.lon), $c.category, $c.name, ($e / $mean)))
+    $prem = if ($c.premium_early -eq 'yes') { 1 } else { 0 }   # 6th value: willing to pay for premium early delivery (ASSUMPTION, see make-sheet.ps1)
+    $tuples.Add(@((Num $c.lat), (Num $c.lon), $c.category, $c.name, ($e / $mean), $prem))
     $d = [ordered]@{ id = $c.id; kind = $c.category; name = $c.name; kreis = [int]$c.kreis; address = $c.address; type = $c.type
         roll_containers_day = [int]$c.roll_containers_day; eup_day = $e; window = $c.delivery_window
-        per_week_separate = (Num $c.deliveries_week_separate); per_week_bundled = (Num $c.deliveries_week_bundled); carrier = $c.load_carrier }
+        per_week_separate = (Num $c.deliveries_week_separate); per_week_bundled = (Num $c.deliveries_week_bundled); carrier = $c.load_carrier; premium = ($prem -eq 1) }
     if ($c.category -eq 'supermarket') { $d.brand = $c.brand }
     $detail.Add($d)
 }
