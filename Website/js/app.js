@@ -24,7 +24,7 @@
     return { on: false, streetRule: true, vehicles: ["Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
   }
   const state = {
-    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(), custOff: {}, custKg: {},
+    P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(), custOff: {}, custKg: {}, hideOff: false,
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
     // regulation layer: planning day (0 = Monday), public holiday flag and the permits recorded as valid (workbook permit IDs)
     reg: { enabled: true, day: 1, holiday: false, permits: [], pick: null },
@@ -56,12 +56,13 @@
    * switch, so every control, chart and map reads the page that is on screen. "Test page" is the reference page
    * and always starts from the base data; the other pages are kept in localStorage (when the browser allows it). */
   const PAGES_KEY = "cst-pages-v1", MAX_PAGES = 8;
+  let shippedSeen = []; // names of shipped pages already offered to this browser
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const pages = [{ id: 1, name: "Test page", snap: null }];
   let curPage = 0, nextPageId = 2, confirmDelete = null, renaming = false, saveTimer = null;
 
   function snapshot() {
-    return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, enabled: state.enabled, custOff: state.custOff, custKg: state.custKg,
+    return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, enabled: state.enabled, custOff: state.custOff, custKg: state.custKg, hideOff: state.hideOff,
       cats: state.cats, wtp: { offered: wtp.offered, payers: wtp.payers, streams: wtp.streams }, notes: extraNotes });
   }
   function syncChips() {
@@ -92,7 +93,7 @@
     state.mix.vehicles = state.mix.vehicles.filter((n) => D.vehicles[n]);
     state.enabled = Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), clone(s.enabled || {}));
     state.cats = Object.assign(deepCats(), clone(s.cats || {}));
-    state.custOff = clone(s.custOff || {}); state.custKg = clone(s.custKg || {});
+    state.custOff = clone(s.custOff || {}); state.custKg = clone(s.custKg || {}); state.hideOff = s.hideOff === true;
     wtp.offered = clone(s.wtp.offered); wtp.payers = clone(s.wtp.payers); wtp.streams = clone(s.wtp.streams);
     extraNotes = clone(s.notes || []);
     lastGood = null;
@@ -111,10 +112,16 @@
     try {
       pages[curPage].snap = snapshot();
       const extra = pages.slice(1).map((p) => ({ id: p.id, name: p.name, snap: p.snap }));
-      localStorage.setItem(PAGES_KEY, JSON.stringify({ next: nextPageId, pages: extra }));
+      localStorage.setItem(PAGES_KEY, JSON.stringify({ next: nextPageId, pages: extra, shipped: shippedSeen.length ? shippedSeen : (D.pages || []).map((o) => o.name) }));
     } catch (e) { /* private window or storage blocked: pages just last until reload */ }
   }
   function savePagesSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(savePages, 400); }
+  /** Pilot-style pages list the workbook IDs of the customers they keep; every other customer is switched off. */
+  function offExcept(ids) {
+    const keep = new Set(ids), off = {};
+    D.customers.forEach((c, i) => { const d = D.workbook && D.workbook.detail && D.workbook.detail[i]; if (!d || !keep.has(d.id)) off[i] = true; });
+    return off;
+  }
   /** Full snapshot from a stored page of js/data/pages.js: base data plus the stored differences. */
   function seedSnap(o) {
     const w = clone(CONTENT.WTP);
@@ -123,7 +130,7 @@
       preset: o.preset === undefined ? null : o.preset, hubSel: Object.assign(defaultHubSel(), o.hubSel || {}), dropLever: o.dropLever === true,
       mix: Object.assign(defaultMix(), o.mix || {}),
       enabled: Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), o.enabled || {}),
-      cats: Object.assign(deepCats(), o.cats || {}), custOff: o.custOff || {}, custKg: o.custKg || {},
+      cats: Object.assign(deepCats(), o.cats || {}), custOff: o.onlyCustomers ? offExcept(o.onlyCustomers) : (o.custOff || {}), custKg: o.custKg || {}, hideOff: o.hideOff === true,
       wtp: o.wtp || { offered: w.services.map(() => true), payers: w.payers, streams: w.streams }, notes: o.notes || [],
     };
   }
@@ -135,6 +142,7 @@
     const out = pages.slice(1).filter((p) => p.snap).map((p) => {
       const s = p.snap, o = { name: p.name, P: diff(s.P, BASE), sc: s.sc, mode: s.mode, preset: s.preset, hubSel: s.hubSel, dropLever: s.dropLever, mix: s.mix, enabled: s.enabled, notes: s.notes };
       if (s.custOff && Object.keys(s.custOff).length) o.custOff = s.custOff;
+      if (s.hideOff) o.hideOff = true;
       if (s.custKg && Object.keys(s.custKg).length) o.custKg = s.custKg;
       const c = diff(s.cats, D.categories);
       if (Object.keys(c).length) o.cats = c;
@@ -155,10 +163,25 @@
         if (p && typeof p.name === "string" && validSnap(p.snap)) pages.push({ id: +p.id || nextPageId, name: p.name.slice(0, 30), snap: p.snap });
       }
       nextPageId = Math.max(nextPageId, +data.next || 0, ...pages.map((p) => p.id + 1));
+      addNewShippedPages(data.shipped);
     } catch (e) { /* ignore a damaged save */ }
+  }
+  /** A browser with saved pages still gets a page that was added to js/data/pages.js later, once (a page the user deleted stays deleted). */
+  function addNewShippedPages(offered) {
+    const seen = Array.isArray(offered) ? offered.slice() : ["Page 2"]; // saves from before this list was kept: only Page 2 had shipped
+    for (const o of (D.pages || []).slice(0, MAX_PAGES - 1)) {
+      if (!o || typeof o.name !== "string" || seen.includes(o.name)) continue;
+      seen.push(o.name);
+      try {
+        const snap = seedSnap(o);
+        if (pages.length < MAX_PAGES && validSnap(snap) && !pages.some((p) => p.name === o.name)) pages.push({ id: nextPageId++, name: o.name.slice(0, 30), snap });
+      } catch (e) { /* skip a damaged entry */ }
+    }
+    shippedSeen = seen;
   }
   /** First visit in this browser: start with the pages that ship in js/data/pages.js. */
   function seedPages() {
+    shippedSeen = (D.pages || []).map((o) => o.name);
     for (const o of (D.pages || []).slice(0, MAX_PAGES - 1)) {
       try {
         const snap = seedSnap(o);
@@ -447,7 +470,7 @@
     window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
     const busy = document.getElementById("road-busy");
     if (busy) busy.hidden = true;
-    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, custOff: state.custOff, selectedCustomer: window.CSTCustDemand ? window.CSTCustDemand.selected() : null, P: PEcur });
+    if (out.plan) window.CSTMap.update({ plan: out.plan, hub_location: state.sc.hub_location, hubSel: state.hubSel, enabled: state.enabled, custOff: state.custOff, hideOff: state.hideOff, selectedCustomer: window.CSTCustDemand ? window.CSTCustDemand.selected() : null, P: PEcur });
     if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r, effState);
     renderMixCard(out.plan, r);
