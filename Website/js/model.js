@@ -1,5 +1,6 @@
 /* Cost per pallet (EUP): direct road truck vs. the CST chain.
- * Line-by-line JavaScript port of Prototype/src/costmodel.py (evaluate).
+ * Originally a line-by-line JavaScript port of the Python prototype's costmodel.py (evaluate).
+ * This file is now the website's own cost model; it needs nothing from Prototype/.
  * Every number comes from the params object (CST or ASSUMPTION rows); nothing is hard-coded.
  * evaluate() never throws for bad input: it returns { ok: false, errors: [...] }.
  */

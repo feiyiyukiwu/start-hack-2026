@@ -1,0 +1,3 @@
+category,window_start_h,window_end_h,source,note
+restaurant,5,10.5,"Hack_locations_Hub_optimization_cleaned.xlsx, sheets 'Restaurant Delivery Profiles' and 'Delivery Time Optimization'","delivery window 05:00-10:30 used for every restaurant; each restaurant's own preferred window is in customers.csv"
+supermarket,4.5,10,"Hack_locations_Hub_optimization_cleaned.xlsx, sheet 'Supermarket Delivery Profiles'","delivery window 04:30-10:00 (earliest start and latest end of the branches' preferred windows)"

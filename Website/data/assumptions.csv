@@ -1,0 +1,129 @@
+name,value,unit,source,note
+daily_volume_per_shipper,400,EUP/day,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",placeholder until derived from OSM/BFS demand data
+shippers_bundled,5,shippers,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",bundling lever
+address_overlap_share,0.3,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",share of a shipper's addresses also served by other shippers
+drop_size_eup,2,EUP per stop,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",key break-even lever
+service_area_km2,7,km2,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","Team sheet service area (about 7 km2), used in formula mode only and kept for the golden tests; routed mode uses the area of the active districts"
+route_constant_k,0.93,-,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs (literature)",BHH 0.71 x road circuity 1.3; route km = k*sqrt(n*A)
+stop_distance_override_km,0,km,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",0 = off: distance between stops computed from density
+share_groceries_ambient,0.4,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",
+share_groceries_chilled,0.25,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",also used as the chilled share of all pallets
+share_gastronomy,0.2,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",
+share_electronics,0.15,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",high-value electronics
+weight_kg_groceries_ambient,350,kg per EUP,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",
+weight_kg_groceries_chilled,350,kg per EUP,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",
+weight_kg_gastronomy,300,kg per EUP,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",
+weight_kg_electronics,200,kg per EUP,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",bulky but light
+chilled_handling_surcharge,0.2,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",mirrors the chilled vehicle +20%
+unload_container_factor,1,handling steps,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",one pallet movement per container; data pack has no figure
+handling_steps_road,1,steps,"Team decision, team sheet 'CST vs Road TCO Model', tab Inputs",load at consolidation hub
+handling_steps_cst_consolidation,1,steps,"Team decision, team sheet 'CST vs Road TCO Model', tab Inputs",load into CST container
+handling_steps_cst_distribution,1,steps,"Team decision, team sheet 'CST vs Road TCO Model', tab Inputs",load last-mile vehicle; container unloading is counted separately
+handling_min_per_step,3,min per EUP,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",for staffing only; cost is already in the full-cost rate
+hub_m2_per_eup_day,1.5,m2 per EUP/day,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",
+hub_min_area_m2,300,m2,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",minimum distribution hub floor area
+hub_distance_city_edge_km,5,km,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",distance hub to service area centre; e.g. Altstetten to Kreis 4/5
+hub_distance_inner_city_km,1,km,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",hub inside Kreis 4/5
+hub_supervision_h_per_day,10,h/day,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",one shift lead during operating hours
+hub_fixed_equipment_chf_y,40000,CHF/y,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","docks, racking, WMS licence minimum"
+charging_chf_per_vehicle_y,3000,CHF/vehicle*y,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",wallbox plus share of grid connection
+main_haul_price_chf_eup,10,CHF/EUP,"Test value, team sheet 'CST vs Road TCO Model', tab Inputs",CST has no figure; the model derives the maximum M_max
+induction_min,10,min,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",induction/waiting at the consolidation hub
+container_transfer_min,5,min,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",container to hub via goods lift
+dwell_min,30,min,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",dwell/sorting at the distribution hub
+vehicle_utilisation,0.9,share,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",planned load / capacity
+fixed_time_per_stop_min,10,min,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","park, paperwork, walk"
+waiting_min_per_stop,0,min,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",costed at the vehicle hourly rate
+loading_fixed_min,15,min,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","loading at hub, fixed per tour"
+loading_per_eup_min,2,min,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","loading at hub, per EUP"
+max_shift_h,9,h,"Public rule (Swiss ARV 1), team sheet 'CST vs Road TCO Model', tab Inputs",max driving time per day
+road_access_speed_kmh,60,km/h,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",motorway/rural speed of the road benchmark
+road_edge_to_centre_km,5,km,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",road benchmark: city edge to service area centre
+road_tour_start_h,5,clock h,"Team decision, team sheet 'CST vs Road TCO Model', tab Inputs",05:00 = end of the HGV night ban
+road_bundle_shippers,0,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",1 = road carrier also bundles shippers; status quo is 0
+lm_start_h,4,clock h,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",vans up to 3.5 t may start at night; city noise rules apply
+ebike_own_cost_chf_h,2,CHF/h,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs","e-cargo bike excl. rider (about CHF 12k bike, 4 y, service)"
+switch_congestion,1,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",congestion surcharge on tours
+switch_fuel,1,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",fuel surcharge on diesel tours
+switch_offhours,1,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",off-hours surcharge before 07:00
+switch_chilled,1,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",chilled vehicle surcharge
+service_surcharge_chf_per_shipment,0,CHF/shipment,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",off by default (Swiss Post prices include margin); CST data value for delivery by 08:00 is 80
+capacity_rounding_step_eup,0.5,EUP,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",half a pallet = 1 roll container
+cooling_kwh_per_m2_y,150,kWh per m2 chilled*y,"Our assumption, team sheet 'CST vs Road TCO Model', tab Inputs",to validate with CST mentors; not in the data pack
+cooling_at_consolidation_hub,1,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",charged to both systems
+cooling_at_distribution_hub,1,0/1,"Model switch, team sheet 'CST vs Road TCO Model', tab Inputs",charged to CST only
+speed_kmh_motorway,80,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+speed_kmh_trunk,60,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+speed_kmh_primary,50,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+speed_kmh_secondary,50,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+speed_kmh_tertiary,40,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+speed_kmh_unclassified,40,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+speed_kmh_residential,30,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+speed_kmh_living_street,20,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+speed_kmh_service,20,km/h,placeholder free-flow speed by OSM road type,routing demo: used only when OSM has no maxspeed tag; replace later
+urban_speed_factor,0.7,factor,placeholder for congestion and stops,routing demo: multiplies every road speed
+max_routes,400,routes,"Our assumption (solver setting)",routed last mile: upper bound on tours the solver may open; raise if customers stay unserved
+solver_time_limit_s,30,s,"Our assumption (solver setting)",routed last mile: safety cap only; the search normally stops at solver_solution_limit (deterministic)
+sensitivity_time_limit_s,15,s,"Our assumption (solver setting)",routed last mile: safety cap for each sensitivity rerun
+solver_tour_penalty_min,30,min,"Our assumption (solver setting)",routed last mile: penalty per opened tour in the solver objective so it prefers fewer fuller tours; not a cost
+road_net_buffer_km,1,km,"Our assumption (solver setting)",routed last mile: road network is clipped to the district + hub box plus this margin
+hub_min_distance_to_customer_m,50,m,"Our assumption (plausibility check)",warn when the hub sits on top of a customer
+stop_service_fixed_min,10,min,"Our assumption, same as fixed_time_per_stop_min of the formula","routed: park, paperwork, walk per stop"
+stop_service_min_per_eup,1.5,min per EUP,"Our assumption, about CST unload_min_per_1000kg (5) x 312 kg average pallet",routed: unloading per pallet delivered
+drop_scale,1,days bundled,"Our assumption (lever)","routed: 1 = daily delivery; f bundles f days of demand into one stop every f days (bigger drops, fewer stops, same volume)"
+min_driver_shift_h,4,h,"Our assumption (Swiss part-time early shifts rarely shorter than 4 h)",routed: a driver is paid at least this long even if the vehicle only drives one short tour; idle time is real cost
+hub_lat,47.3880147,deg,"Our assumption; geocoded with OSM Nominatim 2026-12-05 (building=office, Pfingstweidstrasse 31)","inner-city hub: Pfingstweidstrasse 31, 8005 Zürich (Escher Wyss, Kreis 5); not a CST decision"
+hub_lon,8.5163542,deg,"Our assumption; geocoded with OSM Nominatim 2026-12-05 (building=office, Pfingstweidstrasse 31)","inner-city hub: Pfingstweidstrasse 31, 8005 Zürich"
+hub_edge_lat,47.3913167,deg,"Our assumption; geocoded with OSM Nominatim 2026-12-05 (railway station Zürich Altstetten, Altstetterplatz 12)","city-edge hub: Gewerbehaus at Zürich Altstetten station; station point used (building not in OSM), team decision 2026-12-05"
+hub_edge_lon,8.4893332,deg,"Our assumption; geocoded with OSM Nominatim 2026-12-05 (railway station Zürich Altstetten, Altstetterplatz 12)","city-edge hub: Gewerbehaus at Zürich Altstetten station; station point used, team decision"
+switch_night_premium,1,0/1,"Model switch (routed mode only)","1 = full-cost driver night premium (night_premium_share on driver hours 23:00-06:00); 0 = sheet method, Citytrans offhours_surcharge_share on the full hourly rate before 07:00"
+night_premium_share,0.25,share of driver wage,"Public rule: Swiss Labour Act (ArG Art. 17b), 25% wage supplement for temporary night work","applied to driver hours between night_start_h and night_end_h, road and CST alike"
+night_start_h,23,clock h,"Public rule: Swiss Labour Act (ArG Art. 10), night work 23:00-06:00",start of the legal night
+night_end_h,6,clock h,"Public rule: Swiss Labour Act (ArG Art. 10), night work 23:00-06:00",end of the legal night
+solver_solution_limit,300,solutions,"Our assumption (solver setting; measured: van ~320 solutions in 25 s, gains flatten)","routed: search stops after this many solutions, so the same inputs always give the same routes"
+sensitivity_solution_limit,120,solutions,"Our assumption (solver setting)",routed: deterministic stop for each sensitivity rerun
+lm_bundling,1,0/1,"Model switch (routed mode)","1 = CST hub bundles all shippers into one routing; 0 = each of shippers_bundled shippers delivers its 1/N share of every customer with its own fleet"
+demand_factor,1,factor,"Our assumption (lever)","routed: scales every customer's daily demand (volume sensitivity); 1 = customer_categories.csv"
+wage_factor,1,factor,"Our assumption (lever)","routed: scales driver and hub-staff wages (driver share of the CST hourly rates = staff_cost_chf_h); CST handling rates per EUP are left unchanged"
+bundling_even_split,0,0/1,"Model switch (routed mode)","bundling off: 0 = address overlap (address_overlap_share of each shipper's addresses also served by the others; the rest by one shipper only), 1 = even split upper bound (every shipper serves every customer)"
+fleet_start_h,5,clock h,"Team decision (2026-12-05): morning tours leave the hub at 05:00",fleet sizing (src/fleet.py): same as the end of the HGV night ban (CST hgv_night_ban_end_h)
+fleet_hgv_travel_factor,1.2,factor,"Our assumption: trucks over 3.5 t are slower in Kreis 4/5 side streets (turning, narrow lanes)",fleet sizing: multiplies road-network drive time for HGV only; test 1.0-1.4
+fleet_hgv_stop_extra_min,5,min per stop,"Our assumption: extra parking and manoeuvring time for a truck at the kerb",fleet sizing: HGV only
+fleet_max_per_type,30,vehicles,"Our assumption (solver setting)",fleet sizing: most vehicles of one type the solver may use
+fleet_ring_split_min,0,min,"Model switch (team idea: big vehicles near the hub, small ones far away)",fleet sizing: 0 = off; else customers within this drive time go to big vehicles first in the circle start solution
+fleet_vehicle_fixed_chf_day,0,CHF per vehicle and day,"Our assumption: CST hourly rates already include the vehicle fixed cost (ASTAG basis, 2000 h/y)",fleet sizing: raise it to penalise extra vehicles that only drive in the morning
+fleet_max_stops,60,stops,"Our assumption (solver setting)",fleet demo: only the stops nearest the hub are kept so the demo solves in seconds
+fleet_min_paid_h,2,h per vehicle used,"Our assumption: a driver or rider hired for the morning is paid at least for the 05:00-07:00 delivery window",fleet sizing: without it many tiny one-stop trips look cheap; test 0-4 h
+routing_detour_factor,1.3,factor,"Our assumption; urban road circuity (road km / straight-line km) is about 1.2-1.4 in published studies (e.g. Boscoe, Henry & Zdeb 2012)","website only: in-browser tours use straight-line distance times this factor; the Python routing uses the OSM road graph instead"
+consolidation_hub_lat,47.3133,deg,"Our assumption; CST public route plan names Härkingen (SO) as the first consolidation hub, coordinates from OSM","website map only: start of the symbolic funicular line"
+consolidation_hub_lon,7.8189,deg,"Our assumption; CST public route plan names Härkingen (SO) as the first consolidation hub, coordinates from OSM","website map only: start of the symbolic funicular line"
+co2_diesel_kg_per_l,3.24,kg CO2-eq per litre,"Public standard: EN 16258, well-to-wheel factor for diesel","fuel chain + combustion; vehicle production is added per vehicle below. Check: 0.10 l/km x 3.24 + 0.06 production = 0.38, the CST mobitool value for the diesel van"
+diesel_l_km_truck_18t,0.25,l/km,"Our assumption: urban distribution truck 18 t, 25 l/100 km (industry range 22-30)",emissions only; placeholder until mobitool v3.1 factors are looked up
+diesel_l_km_semi_40t,0.32,l/km,"Our assumption: 40 t semi-trailer, 32 l/100 km (value used by the elefleet ISO 14083 calculator)",emissions only; placeholder until mobitool v3.1 factors are looked up
+kwh_km_van_electric,0.25,kWh/km,"Our assumption: e-van 3.5 t at the plug incl. charging losses (manufacturer data 0.20-0.30)",emissions only; times co2_electricity_kg_kwh (CST)
+kwh_km_etruck_7_5t,0.6,kWh/km,"Our assumption: 7.5 t e-truck in city traffic, at the plug",emissions only; times co2_electricity_kg_kwh (CST)
+kwh_km_truck_18t_electric,1,kWh/km,"Our assumption: 18 t e-truck in distribution traffic, at the plug (published range 0.9-1.2)",emissions only; times co2_electricity_kg_kwh (CST)
+kwh_km_semi_40t_electric,1.3,kWh/km,"Our assumption: 40 t e-semi, at the plug (published range 1.1-1.5)",emissions only; times co2_electricity_kg_kwh (CST)
+kwh_km_ecargo_bike,0.02,kWh/km,"Our assumption: heavy e-cargo bike with trailer, at the plug",emissions only; times co2_electricity_kg_kwh (CST)
+production_co2_kg_km_van_electric,0.1,kg CO2-eq per vehicle-km,"Our assumption: vehicle + battery production spread over vehicle life (diesel van ~0.06 plus battery)",placeholder until mobitool v3.1 factors are looked up
+production_co2_kg_km_etruck_7_5t,0.15,kg CO2-eq per vehicle-km,"Our assumption: vehicle + battery production spread over vehicle life",placeholder until mobitool v3.1 factors are looked up
+production_co2_kg_km_truck_18t_diesel,0.12,kg CO2-eq per vehicle-km,"Our assumption: vehicle production spread over vehicle life",placeholder until mobitool v3.1 factors are looked up
+production_co2_kg_km_truck_18t_electric,0.2,kg CO2-eq per vehicle-km,"Our assumption: vehicle + battery production spread over vehicle life",placeholder until mobitool v3.1 factors are looked up
+production_co2_kg_km_semi_40t_diesel,0.15,kg CO2-eq per vehicle-km,"Our assumption: vehicle production spread over vehicle life",placeholder until mobitool v3.1 factors are looked up
+production_co2_kg_km_semi_40t_electric,0.25,kg CO2-eq per vehicle-km,"Our assumption: vehicle + battery production spread over vehicle life",placeholder until mobitool v3.1 factors are looked up
+production_co2_kg_km_ecargo_bike,0.01,kg CO2-eq per vehicle-km,"Our assumption: bike, trailer and battery production spread over vehicle life",placeholder until mobitool v3.1 factors are looked up
+funicular_kwh_per_eup_km,0.03,kWh per EUP-km,"Our assumption: cable conveyor ~ electric rail freight 0.02-0.04 kWh/tkm (EcoTransIT World) x ~0.5 t per pallet + container, incl. empty return","CST gives no energy figure; tunnel construction is outside the boundary; validate with CST"
+routing_use_roads,1,0/1,"Our assumption (model switch): 1 = tours drive on the real OSM road network, 0 = straight line times the detour factor","website only: the Python prototype always uses the OSM road graph"
+opt_pallet_from_eup,1,EUP,"Our assumption: smaller drops ride in roll containers (CST unit, 1 EUP = 2 roll containers): they pass shop doors and need no pallet jack","route optimiser: from this drop size whole euro-pallets are used"
+opt_unload_min_per_pallet,2,min per euro-pallet,"Our assumption: CST unload_min_per_1000kg (5 min) x ~350 kg per pallet = 1.75 min, rounded up for the tail lift",route optimiser
+opt_unload_min_per_roll,1.5,min per roll container,"Our assumption: ~150 kg per roll container (5 min per t = 0.75 min) plus rolling it to the door",route optimiser
+opt_start_stops_per_tour,8,stops per tour,"Our assumption: starting value of a learned number (a van with 8 roll containers and ~0.5-1 EUP drops); the loop replaces it with what the tours show",route optimiser (learned)
+opt_start_detour,1.5,factor,"Our assumption: starting value of a learned number (a real tour rarely drives only to the nearest neighbour); the loop replaces it with what the tours show",route optimiser (learned)
+opt_iterations,8,rounds,"Our assumption (solver setting): enough to settle on one Kreis 4/5 day; a round re-routes only the vehicle types whose deliveries changed",route optimiser
+opt_patience,3,rounds,"Our assumption (solver setting): early stopping, as when training a model: when this many rounds in a row found no better plan, more rounds rarely pay",route optimiser
+opt_learning_rate,0.5,share,"Our assumption (solver setting): how far the learned numbers move towards what the last tours showed",route optimiser
+opt_switch_margin,0.05,share,"Our assumption (solver setting): a delivery changes vehicle only if that is at least 5 % cheaper, so the plan does not flip back and forth",route optimiser
+opt_max_move_share,0.2,share of deliveries,"Our assumption (solver setting): at most 20 % of the deliveries move per round, the ones that save most",route optimiser
+opt_costly_factor,2,x median CHF/pallet,"Our assumption: a delivery is flagged when it costs more than twice the plan's median cost per pallet",route optimiser (display only)
+opt_street_rule_exempt_eup,3,EUP,"Our assumption: an address on a living street or service road that takes this many EUP a day is a store with its own truck loading bay or yard, so the light-vehicles-only street rule does not apply there (a Swiss Begegnungszone, SSV Art. 22b, is 20 km/h with pedestrian priority, not a truck ban)",route optimiser and mixed fleet
+opt_time_budget_ms,2500,ms,"Our assumption (solver setting): the live demo must answer quickly; the loop stops early (and says so) when this is used up",route optimiser

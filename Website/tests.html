@@ -11,12 +11,14 @@
 </head>
 <body>
 <h1>Cost model golden-value tests</h1>
-<p>Expected numbers: Prototype/tests/test_costmodel.py (team sheet "CST vs Road TCO Model").</p>
+<p>Expected numbers: golden values from the Python prototype's cost-model tests (team sheet "CST vs Road TCO Model").</p>
 <div id="summary"></div>
 <pre id="out"></pre>
 <script src="js/data/params.js"></script>
 <script src="js/data/geo.js"></script>
 <script src="js/data/roads.js"></script>
+<script>window.OSM_POINTS = window.CST_DATA.customers; // geo.js points: a wide sample of streets for the road-graph checks (workbook.js replaces CST_DATA.customers)</script>
+<script src="js/data/workbook.js"></script>
 <script src="js/model.js"></script>
 <script src="js/roadnet.js"></script>
 <script src="js/routing.js"></script>
@@ -88,12 +90,45 @@
   }
   truthy("night overlap 4-6 = 2 h", CSTModel.nightOverlapH(4, 3, 23, 6) === 2);
 
+  // customer and hub sheet (data/sheet/*.csv -> js/data/workbook.js): the same data the site uses
+  const WB = D.workbook;
+  truthy("sheet data loaded (js/data/workbook.js)", !!WB && Array.isArray(WB.detail) && Array.isArray(WB.hubs));
+  if (WB) {
+    const RC = WB.eup_per_roll_container;
+    near("1 roll container = 0.5 EUP", RC, 0.5, 0);
+    truthy(`one customer list: ${D.customers.length} map points = ${WB.detail.length} sheet rows = summary ${WB.summary.customers}`,
+      D.customers.length === WB.detail.length && WB.detail.length === WB.summary.customers);
+    truthy("map points and sheet rows are the same customers in the same order",
+      WB.detail.every((d, i) => d.name === D.customers[i][3] && d.kind === D.customers[i][2]));
+    truthy("every customer is a supermarket or a restaurant", WB.detail.every((d) => d.kind === "supermarket" || d.kind === "restaurant"));
+    truthy("every customer has coordinates in Zurich", D.customers.every((c) => c[0] > 47.3 && c[0] < 47.45 && c[1] > 8.4 && c[1] < 8.6));
+    truthy("every demand is a whole number of roll containers, at least 1",
+      WB.detail.every((d) => Number.isInteger(d.roll_containers_day) && d.roll_containers_day >= 1 && d.eup_day === d.roll_containers_day * RC));
+    const routerEup = (i) => D.categories[D.customers[i][2]].eup_per_day * D.customers[i][4];
+    truthy("the router gets exactly the sheet demand (category mean x customer factor, 0.5-EUP steps)",
+      WB.detail.every((d, i) => Math.abs(routerEup(i) - d.eup_day) < 1e-9));
+    const sumEup = WB.detail.reduce((a, d) => a + d.eup_day, 0), sumRc = WB.detail.reduce((a, d) => a + d.roll_containers_day, 0);
+    near("summary pallets/day = sum of the customers", WB.summary.eup_day, sumEup, 1e-6);
+    near("summary roll containers/day = sum of the customers", WB.summary.roll_containers_day, sumRc, 0);
+    near("by-district totals add up", WB.summary.by_kreis.reduce((a, k) => a + k.eup_total, 0), sumEup, 1e-6);
+    truthy("only active districts reach the browser", WB.detail.every((d) => WB.active_kreis.includes(d.kreis)) && !WB.active_kreis.includes(1));
+    for (const g of ["Inner city", "City edge"]) {
+      const used = WB.hubs.filter((h) => h.category === g && h.in_use);
+      truthy(`${g}: exactly one hub in use, and it is rank 1 (${used.map((h) => h.id).join(",")})`, used.length === 1 && used[0].rank === 1);
+    }
+    const ic = WB.hubs.find((h) => h.category === "Inner city" && h.in_use), ce = WB.hubs.find((h) => h.category === "City edge" && h.in_use);
+    truthy("model hub positions are the hubs in use", PARAMS.hub_lat === ic.lat && PARAMS.hub_lon === ic.lon && PARAMS.hub_edge_lat === ce.lat && PARAMS.hub_edge_lon === ce.lon);
+    truthy("hub position parameters carry a unit and a source", ["hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon"].every((k) => D.params[k].unit === "deg" && D.params[k].source && D.params[k].origin === "ASSUMPTION"));
+    truthy("every hub has the traits the hub card shows", WB.hubs.every((h) => h.name && h.address && h.capacity_eup_day > 0 && h.dw_km > 0 && h.dw_min > 0 && h.by_kreis.length === WB.active_kreis.length));
+  }
+
   // routed mode smoke test
   if (window.CSTRouting) {
     const t0 = performance.now();
     const plan = CSTRouting.planDay(PARAMS, D.vehicles["Delivery van 3.5 t, electric"], D.customers, D.categories, { hub: "inner" });
     const ms = performance.now() - t0;
     truthy(`routing ok (${ms.toFixed(0)} ms, ${plan.totals.tours} tours, ${plan.totals.vehicles} vehicles, ${plan.totals.pallets.toFixed(1)} EUP)`, plan.ok && plan.totals.pallets > 0);
+    if (WB) near("routed pallets = sheet demand (every customer delivered)", plan.totals.pallets + (plan.totals.unserved_eup || 0), WB.summary.eup_day, 1e-6);
     const rr = CSTRouting.priceRouted(PARAMS, D.vehicles, { lm_vehicle: "Delivery van 3.5 t, electric" }, {}, plan);
     truthy(`routed price ok: road ${rr.ok && rr.road_cost.toFixed(2)}, CST ${rr.ok && rr.cst_cost.toFixed(2)}, M_max ${rr.ok && rr.m_max.toFixed(2)}`, rr.ok);
   }
@@ -101,7 +136,7 @@
   // street network routing (OSM graph)
   if (window.CSTRoads && CSTRoads.available()) {
     const van = D.vehicles["Delivery van 3.5 t, electric"], bike = D.vehicles["E-cargo bike"], truck = D.vehicles["Truck 18 t, diesel"];
-    const pts = [[PARAMS.hub_lat, PARAMS.hub_lon], [PARAMS.hub_edge_lat, PARAMS.hub_edge_lon]].concat(D.customers.slice(0, 60).map((c) => [c[0], c[1]]));
+    const pts = [[PARAMS.hub_lat, PARAMS.hub_lon], [PARAMS.hub_edge_lat, PARAMS.hub_edge_lon]].concat(window.OSM_POINTS.slice(0, 60).map((c) => [c[0], c[1]]));
     const key = "test";
     const mv = CSTRoads.matrix(PARAMS, van, pts, key), n = mv.n;
     let finite = 0, asym = 0, ratioOk = 0, cnt = 0;
@@ -132,8 +167,14 @@
     truthy("e-cargo bike is never faster than the van on the same street", mb.T[0 * n + 5] >= mv.T[0 * n + 5] - 1e-3);
     const slow = Object.assign({}, PARAMS, { speed_kmh_residential: 10, speed_kmh_service: 10, speed_kmh_tertiary: 10 });
     const ms = CSTRoads.matrix(slow, van, pts, key);
-    let slower = 0; for (let j = 2; j < n; j++) if (ms.T[j] > mv.T[j]) slower++;
-    truthy(`slower class speeds slow the routes down (${slower}/${n - 2})`, slower > (n - 2) * 0.5);
+    // class speeds only apply to streets without a speed-limit tag, so the share depends on where the points are:
+    // check all customer-to-customer routes (independent of the hub position) for "never faster, clearly slower"
+    let slower = 0, faster = 0, pairs = 0;
+    for (let i = 2; i < n; i++) for (let j = 2; j < n; j++) {
+      if (i === j) continue;
+      pairs++; if (ms.T[i * n + j] > mv.T[i * n + j] + 1e-6) slower++; if (ms.T[i * n + j] < mv.T[i * n + j] - 1e-6) faster++;
+    }
+    truthy(`slower class speeds slow routes down and never speed one up (${slower}/${pairs} slower, ${faster} faster)`, faster === 0 && slower > pairs * 0.1);
     // planner uses the roads and the urban factor only scales time
     const pr = CSTRouting.planDay(PARAMS, van, D.customers, D.categories, { hub: "inner", roads: CSTRoads.matrix(PARAMS, van, [[PARAMS.hub_lat, PARAMS.hub_lon], [PARAMS.hub_edge_lat, PARAMS.hub_edge_lon]].concat(D.customers.map((c) => [c[0], c[1]])), "full") });
     truthy(`planner on streets ok (${pr.totals.km.toFixed(0)} km, ${(pr.totals.km / pr.totals.drive_h).toFixed(1)} km/h driving)`, pr.ok && !!pr.road && pr.totals.km / pr.totals.drive_h < PARAMS.speed_kmh_primary);

@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 cat > /tmp/cst_full_regs.js <<JS
-window.CST_FULL_REGS = $(python3 -c "import json;print(json.dumps(json.load(open('Prototype/data/regulations/engine_all_districts.json'))))");
+window.CST_FULL_REGS = $(python3 -c "import json;print(json.dumps(json.load(open('Website/data/regulations/engine_all_districts.json'))))");
 JS
 cp /tmp/cst_full_regs.js Website/tools/_full_regs.js
 trap 'rm -f Website/tools/_full_regs.js' EXIT

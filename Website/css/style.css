@@ -519,3 +519,43 @@ html { scroll-padding-top: 128px; }
 .cd-tile .s{font-size:11px;opacity:.65}
 .cd-kg{width:90px;text-align:right}
 .cd-total td{font-weight:600;border-top:1px solid var(--line,#2a3442)}
+
+/* Policy additions follow the existing regulation-card design. */
+#operating-policy-root .card, #hypothetical-policy-root .card { margin-bottom: 14px; }
+.policy-field { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:10px 0; flex-wrap:wrap; }
+.policy-field input, .policy-field select { background:var(--bg); color:inherit; border:1px solid var(--line); border-radius:6px; padding:7px 9px; max-width:100%; }
+.policy-cost { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); }
+#operating-policy-root details { margin:12px 0; }
+#operating-policy-root details summary { cursor:pointer; }
+
+/* route optimiser card (js/optimizer-ui.js) */
+.opt-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 4px 0 10px; }
+.opt-bar .chip { margin: 2px 3px; }
+.opt-kpis small { color: var(--dim); font-size: 11.5px; }
+.opt-steps { margin: 4px 0 8px; padding-left: 20px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.opt-steps li { margin: 5px 0; }
+.opt-steps b { color: var(--text); }
+.opt-steps code { font-family: var(--mono); font-size: 11.5px; color: var(--text); background: var(--bg-2); padding: 1px 5px; border-radius: 5px; }
+.opt-curve { width: 100%; max-width: 620px; height: auto; display: block; margin: 4px 0; }
+.opt-curve text { fill: var(--dim); font-size: 10px; font-family: var(--mono); }
+.opt-curve .lab { fill: var(--muted); }
+.opt-curve .grid { stroke: var(--line); stroke-width: 1; }
+.opt-curve .line { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.opt-curve .bestline { fill: none; stroke: var(--mint); stroke-width: 2.5; }
+.opt-curve .pt { fill: var(--muted); }
+.opt-curve .best { fill: var(--mint); }
+.opt-curve .bad { fill: var(--amber); }
+tr.opt-best td { color: var(--text); background: var(--mint-soft); }
+tr.dimrow td { opacity: .5; }
+.opt-deliv { max-height: 520px; overflow: auto; }
+.opt-deliv td.why { font-size: 12px; max-width: 340px; }
+tr.opt-row { cursor: pointer; }
+tr.opt-row:hover td { background: var(--bg-2); }
+tr.opt-row.costly td:nth-child(8) b, .warn { color: var(--amber); }
+.opt-params { margin-top: 12px; }
+.opt-params summary { cursor: pointer; color: var(--muted); }
+.opt-pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 16px; margin: 8px 0; }
+.opt-pgrid label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.opt-pgrid input { width: 86px; }
+.opt-pgrid input.own { border-color: var(--mint); }
+.opt-curve .final { fill: #fff; stroke: var(--mint); stroke-width: 2; }

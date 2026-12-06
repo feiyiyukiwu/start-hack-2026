@@ -24,7 +24,7 @@
     <div class="verdict" id="live-verdict">–</div>
   </div>
   <nav class="jump">
-    <a href="#network">Map</a><a href="#regulations">Regulations</a><a href="#levers">Variables</a><a href="#results">Results</a>
+    <a href="#network">Map</a><a href="#levers">Variables</a><a href="#results">Results</a><a href="#regulations">Regulations</a><a href="#hypothetical-policy">What if</a>
   </nav>
   <div class="pagebar" id="pagebar" aria-label="Scenario pages"></div>
 </header>
@@ -72,6 +72,7 @@
     <div class="chips" id="cat-chips"></div>
     <p class="fine" id="map-note"></p>
 
+    <div class="card" id="opt-card"></div>
     <div class="card" id="mix-card" hidden></div>
     <div class="card" id="consol-card" hidden></div>
 
@@ -89,15 +90,7 @@
 
   <!-- 02 VARIABLES -->
   <!-- REGULATIONS -->
-  <section id="regulations" class="section">
-    <div class="section-head">
-      <div>
-        <div class="eyebrow">Regulations</div>
-        <h2>Is every delivery, vehicle and route legal?</h2>
-      </div>
-    </div>
-    <div id="reg-root"></div>
-  </section>
+
 
   <section id="levers" class="section">
     <div class="section-head">
@@ -146,8 +139,8 @@
     </div>
 
     <div class="card">
-      <div class="card-eyebrow">Break-even · maximum main-haul price M<sub>max</sub> (sheet formula sweep)</div>
-      <p class="fine">Above the dashed line (your M) the CST chain beats the direct truck. Each chart moves one lever and keeps the rest of your settings.</p>
+      <div class="card-eyebrow">Illustrative sensitivity · maximum main-haul price M<sub>max</sub> (unconstrained sheet formula)</div>
+      <p class="fine">Formula sensitivity only, not a legally screened comparison. Above the dashed line the formula favours CST; current-law feasibility and charges are in the main results and Regulations.</p>
       <div class="charts" id="sweeps"></div>
     </div>
 
@@ -216,8 +209,22 @@
     </div>
   </section>
 
+  <section id="regulations" class="section">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow">04 — Regulations</div>
+        <h2>Is every delivery, vehicle and route legal?</h2>
+      </div>
+    </div>
+    <div id="operating-policy-root"></div>
+    <div id="reg-root"></div>
+  </section>
+  <section id="hypothetical-policy" class="section">
+    <div class="section-head"><div><div class="eyebrow">05 — Hypothetical policies</div><h2>What if regulations change?</h2></div></div>
+    <div id="hypothetical-policy-root"></div>
+  </section>
   <footer class="foot">
-    <p>Cost model: line-by-line port of <code>Prototype/src/costmodel.py</code> (team sheet "CST vs Road TCO Model"), checked by
+    <p>Cost model: JavaScript port of the team's Python cost model (team sheet "CST vs Road TCO Model"), checked by
       <a href="tests.html">tests.html</a>. Map data and tiles © OpenStreetMap contributors (ODbL).
       CST data is confidential and for START Hack 2026 only: do not publish this page.</p>
   </footer>
@@ -235,8 +242,10 @@
 <script src="js/content.js"></script>
 <script src="js/model.js"></script>
 <script src="js/regulations.js"></script>
+<script src="js/operating-policy.js"></script>
 <script src="js/roadnet.js"></script>
 <script src="js/routing.js"></script>
+<script src="js/optimizer.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/charts.js"></script>
 <script src="js/map.js"></script>
@@ -246,7 +255,9 @@
 <script src="js/workbook-ui.js"></script>
 <script src="js/customer-demand.js"></script>
 <script src="js/regulations-ui.js"></script>
+<script src="js/operating-policy-ui.js"></script>
 <script src="js/consolidation-ui.js"></script>
+<script src="js/optimizer-ui.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

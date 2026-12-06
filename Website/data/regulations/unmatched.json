@@ -1,0 +1,256 @@
+[
+ {
+  "id": "RL001",
+  "districts": [
+   1
+  ],
+  "street_name": "Altstadt right bank (zone A1) – Niederdorf pedestrian zone",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Pedestrian zone – general driving ban"
+ },
+ {
+  "id": "RL002",
+  "districts": [
+   1
+  ],
+  "street_name": "Altstadt right bank (zone A1) – Niederdorf pedestrian zone",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Access with official permit outside window"
+ },
+ {
+  "id": "RL003",
+  "districts": [
+   1
+  ],
+  "street_name": "Altstadt (all pedestrian zones)",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Speed – walking pace"
+ },
+ {
+  "id": "RL004",
+  "districts": [
+   1
+  ],
+  "street_name": "Altstadt left bank (zone B1) – pedestrian zone",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Pedestrian zone – general driving ban"
+ },
+ {
+  "id": "RL005",
+  "districts": [
+   1
+  ],
+  "street_name": "Altstadt – streets with goods-handling access until 19:00 (map legend only)",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Pedestrian zone – extended delivery window"
+ },
+ {
+  "id": "RL006",
+  "districts": [
+   1
+  ],
+  "street_name": "Zähringerstrasse / Häringstrasse (zone C1)",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Night driving ban (motor vehicles)"
+ },
+ {
+  "id": "RL009",
+  "districts": [
+   1
+  ],
+  "street_name": "Widdergasse",
+  "scope": "way",
+  "state": "not_in_graph",
+  "reason": "way is not part of the drivable graph (pedestrian, private or excluded access)",
+  "restriction_type": "No heavy goods vehicles / max length"
+ },
+ {
+  "id": "RL010",
+  "districts": [
+   1
+  ],
+  "street_name": "Schifflände (building passage)",
+  "scope": "way",
+  "state": "not_in_graph",
+  "reason": "way is not part of the drivable graph (pedestrian, private or excluded access)",
+  "restriction_type": "Maximum height"
+ },
+ {
+  "id": "RL012",
+  "districts": [
+   1,
+   4
+  ],
+  "street_name": "Militärbrücke",
+  "scope": "way",
+  "state": "not_in_graph",
+  "reason": "way is not part of the drivable graph (pedestrian, private or excluded access)",
+  "restriction_type": "Maximum weight / private access"
+ },
+ {
+  "id": "RL015",
+  "districts": [
+   1
+  ],
+  "street_name": "Hilfsbrücke Süd (temporary bridge)",
+  "scope": "way",
+  "state": "not_in_graph",
+  "reason": "way is not part of the drivable graph (pedestrian, private or excluded access)",
+  "restriction_type": "Temporary bridge – max weight, delivery only"
+ },
+ {
+  "id": "RL016",
+  "districts": [
+   1
+  ],
+  "street_name": "City Parking Gessnerallee (garage)",
+  "scope": "facility",
+  "state": "unmatched",
+  "reason": "facility (garage) rule: not a street segment, never applied to routes",
+  "restriction_type": "Facility height limit"
+ },
+ {
+  "id": "RL017",
+  "districts": [
+   1
+  ],
+  "street_name": "Parkhaus Urania (garage)",
+  "scope": "facility",
+  "state": "unmatched",
+  "reason": "facility (garage) rule: not a street segment, never applied to routes",
+  "restriction_type": "Facility height limit"
+ },
+ {
+  "id": "RL018",
+  "districts": [
+   1
+  ],
+  "street_name": "Jelmoli Parkhaus (garage)",
+  "scope": "facility",
+  "state": "unmatched",
+  "reason": "facility (garage) rule: not a street segment, never applied to routes",
+  "restriction_type": "Facility height limit"
+ },
+ {
+  "id": "RL019",
+  "districts": [
+   1
+  ],
+  "street_name": "Parkhaus Hohe Promenade (garage)",
+  "scope": "facility",
+  "state": "unmatched",
+  "reason": "facility (garage) rule: not a street segment, never applied to routes",
+  "restriction_type": "Facility height limit"
+ },
+ {
+  "id": "RL020",
+  "districts": [
+   1
+  ],
+  "street_name": "Bellevue Garage",
+  "scope": "facility",
+  "state": "unmatched",
+  "reason": "facility (garage) rule: not a street segment, never applied to routes",
+  "restriction_type": "Facility height limit"
+ },
+ {
+  "id": "RL023",
+  "districts": [
+   4
+  ],
+  "street_name": "Langstrasse quarter west (zone H1)",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Night driving ban (motor vehicles)"
+ },
+ {
+  "id": "RL024",
+  "districts": [
+   4
+  ],
+  "street_name": "Müllerstrasse (zone S1)",
+  "scope": "segment",
+  "state": "matched",
+  "reason": "only the named street is matched; the permit zone may extend to other streets (perimeter not in the workbook)",
+  "restriction_type": "Driving ban – exceptional trips with permit"
+ },
+ {
+  "id": "RL031",
+  "districts": [
+   4
+  ],
+  "street_name": "Parkhaus Hardau II (garage)",
+  "scope": "facility",
+  "state": "unmatched",
+  "reason": "facility (garage) rule: not a street segment, never applied to routes",
+  "restriction_type": "Facility height limit"
+ },
+ {
+  "id": "RL032",
+  "districts": [
+   4
+  ],
+  "street_name": "Parkhaus Stauffacher Tor (garage)",
+  "scope": "facility",
+  "state": "unmatched",
+  "reason": "facility (garage) rule: not a street segment, never applied to routes",
+  "restriction_type": "Facility height limit"
+ },
+ {
+  "id": "RL033",
+  "districts": [
+   5
+  ],
+  "street_name": "Inner Kreis 5 (zone K1)",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Night driving ban (motor vehicles)"
+ },
+ {
+  "id": "RL034",
+  "districts": [
+   5
+  ],
+  "street_name": "Zollstrasse quarter (zone L1)",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Night driving ban (motor vehicles)"
+ },
+ {
+  "id": "RL041",
+  "districts": [
+   5
+  ],
+  "street_name": "Escher-Wyss-Platz (bus/tram area)",
+  "scope": "way",
+  "state": "not_in_graph",
+  "reason": "way is not part of the drivable graph (pedestrian, private or excluded access)",
+  "restriction_type": "No motor vehicles (bus only)"
+ },
+ {
+  "id": "TR010",
+  "districts": [
+   5
+  ],
+  "street_name": "Inner Kreis 5 (K1) – conservative alternative",
+  "scope": "zone",
+  "state": "unmatched",
+  "reason": "zone perimeter not available as geometry: flagged for later matching",
+  "restriction_type": "Possible extension of night ban (per S06) – unconfirmed"
+ }
+]
