@@ -72,6 +72,28 @@
     </ol>`;
   }
 
+  /** Quick plan: today's rule was only routed on the quick router, so the saving is measured on that router (same router on both
+   *  sides); the plan's own figure is the final, fully routed one. */
+  function quickKpis(rep) {
+    const first = rep.learnedIn || rep, b = first.baseline, q = first.learnedQuick, a = rep.best;
+    const sav = b && q && isFinite(b.per) && isFinite(q.per) ? b.per - q.per : NaN;
+    const box = (label, val, sub, cls) => `<div class="${cls || ""}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
+    return `<div class="mix-cmp opt-kpis">
+      ${box("Quick plan", f(a.per, 2), `CHF/pallet · ${f(a.tours, 0)} tours · ${f(a.km, 0)} km${a.unserved > 1e-6 ? ` · ${f(a.unserved, 1)} pallets not served` : ""}`, "best")}
+      ${b ? box("Today's rule (quick router)", f(b.per, 2), `CHF/pallet · ${f(b.tours, 0)} tours${b.unserved > 1e-6 ? ` · ${f(b.unserved, 1)} pallets not served` : ""}`) : ""}
+      ${isFinite(sav) ? box("Saving (quick router)", (sav >= 0 ? "−" : "+") + f(Math.abs(sav), 2), `CHF/pallet (${b.per > 0 ? f(sav / b.per * 100, 0) : "–"} %) · ${f(sav * a.pallets, 0)} CHF/day`) : ""}
+    </div><p class="fine">Tour cost = vehicle km × CHF/km + paid vehicle and driver hours (planner figure, CST rates). The quick plan is the default planner: it compares today's rule and its own plan on the quick router (same router on both sides, so the saving is fair) and routes only the chosen plan in full. The full chain price per pallet is in the header and in section 03.</p>`;
+  }
+
+  function quickSteps(rep) {
+    const first = rep.learnedIn || rep, ms = rep.ms + (rep.learnedIn ? rep.learnedIn.ms : 0), groups = rep.routedGroups + (rep.learnedIn ? rep.learnedIn.routedGroups : 0);
+    return `<p class="fine">Same building blocks as the full optimiser (switch above): every delivery gets its load carriers, every vehicle type its legal windows and streets,
+      the effort of every delivery × vehicle type is estimated, and the starting plans are routed on the quick router: today's rule, every vehicle type once as the backbone, and every delivery to its cheapest type.
+      Then <b>one learning step</b>: the estimate is calibrated on the routed tours of the best plan and every delivery that is clearly cheaper on another type moves at once. The best plan is routed in full (tours merged, stops relocated).
+      This run: ${first.history.length} plans tried, ${groups} vehicle groups routed, ${f(ms, 0)} ms. ${esc(first.stopReason)}.
+      Benchmarked on nine Kreis 4/5 days, it reached the same or a lower cost per pallet than the full learning loop, in less time; switch the optimiser on to run the full loop and see its learning curve.</p>`;
+  }
+
   function kpis(rep) {
     const b = rep.baseline, a = rep.best;
     const sav = b && isFinite(b.per) && isFinite(a.per) ? b.per - a.per : NaN;
@@ -146,8 +168,8 @@
       const locked = n === c.lmVehicle, on = locked || st.opt.vehicles.includes(n);
       return `<button type="button" class="chip${on ? " on" : " off"}" data-optveh="${esc(n)}" ${locked ? 'title="The scenario\'s last-mile vehicle is always included: it gives today\'s reference plan (round 0)"' : ""}>${esc(short(n))}${locked ? " ★" : ""}</button>`;
     }).join("");
-    return `<div class="opt-bar"><label class="pg-mixon"><input type="checkbox" data-opt="on" ${st.opt.on ? "checked" : ""}> <b>Route optimiser</b></label>
-      <span class="${st.opt.on ? "" : "dim"}">may use: ${chips}</span></div>`;
+    return `<div class="opt-bar"><label class="pg-mixon" title="Off (default): the quick plan, one learning step. On: the full optimiser learning loop (slower, about the same result)."><input type="checkbox" data-opt="on" ${st.opt.on ? "checked" : ""}> <b>Route optimiser</b> <small class="dim">${st.opt.on ? "on: full learning loop" : "off: quick plan (default)"}</small></label>
+      <span>may use: ${chips}</span></div>`;
   }
 
   function render(c) {
@@ -155,9 +177,12 @@
     if (!el || !window.CSTOptimizer) return;
     const st = c.state, plan = c.plan, rep = plan && plan.ok ? plan.opt : null;
     let body;
-    if (!st.opt.on) body = `<p class="fine">Off: every delivery goes by the scenario's last-mile vehicle (${esc(short(c.lmVehicle))}) with one load carrier for all, and deliveries it may not serve go to the cheapest legal alternative.</p>`;
-    else if (st.mode !== "routed") body = `<p class="fine">The optimiser works on the routed plan. Switch the cost model to "routed" to use it.</p>`;
+    if (st.mode !== "routed") body = `<p class="fine">The route planner works on the routed plan. Switch the cost model to "routed" to use it.</p>`;
     else if (!rep) body = `<p class="fine">Not used for this plan${plan && plan.ok ? " (it needs the bundled last mile: one CST fleet for all shippers)" : plan ? ": " + esc((plan.errors || []).join("; ")) : ""}.</p>`;
+    else if (rep.fast) body = `${quickKpis(rep)}
+      <div class="hub-sec">How the quick plan decides (live numbers of this plan)</div>${quickSteps(rep)}
+      <div class="hub-sec">Vehicle types</div>${vehicleTable(rep)}
+      <div class="hub-sec">Every delivery</div>${deliveryTable(rep)}`;
     else body = `${kpis(rep)}
       <div class="hub-sec">How the algorithm decides (live numbers of this plan)</div>${steps(rep, plan)}
       <div class="hub-sec">Learning curve</div>${curve(rounds(rep))}
@@ -165,7 +190,7 @@
       ${historyTable(rep)}
       <div class="hub-sec">Vehicle types</div>${vehicleTable(rep)}
       <div class="hub-sec">Every delivery</div>${deliveryTable(rep)}`;
-    el.innerHTML = `<div class="card-eyebrow">Route optimiser · vehicle, load carrier and time for every delivery</div>${bar(c)}${body}${paramInputs(st)}`;
+    el.innerHTML = `<div class="card-eyebrow">Route planner · vehicle, load carrier and time for every delivery</div>${bar(c)}${body}${paramInputs(st)}`;
     if (el.dataset.bound) { el._ctx = c; return; }
     el.dataset.bound = "1"; el._ctx = c;
     el.addEventListener("change", (e) => {

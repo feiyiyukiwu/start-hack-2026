@@ -30,15 +30,18 @@
   function defaultMix() {
     return { on: false, streetRule: true, vehicles: ["Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
   }
-  /** Route optimiser (js/routing/optimizer.js): on by default; which vehicle types it may use. Its parameters are the opt_* rows of
-   *  Website/data/assumptions.csv and live in state.P like every other input. */
+  /** Route planner (js/routing/optimizer.js). The QUICK PLAN is the default (switch off): one learning step, about as good as the
+   *  full optimiser and faster. Switch on = the full optimiser loop. `vehicles`: which vehicle types both may use. The parameters
+   *  are the opt_* rows of Website/data/assumptions.csv and live in state.P like every other input. `v`: settings version (pages
+   *  saved before v2 had the optimiser on by default; they start with it off). */
   const OPT_PARAMS = Object.keys(D.params).filter((k) => k.startsWith("opt_"));
   function defaultOpt() {
-    return { on: true, vehicles: ["E-cargo bike", "Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
+    return { on: false, v: 2, vehicles: ["E-cargo bike", "Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
   }
   function cleanOpt(o) {
     const d = defaultOpt(), x = Object.assign(d, clone(o || {}));
-    x.on = x.on !== false;
+    x.on = x.v >= 2 ? x.on === true : false;
+    x.v = 2;
     x.vehicles = (Array.isArray(x.vehicles) ? x.vehicles : d.vehicles).filter((n) => D.vehicles[n] && !n.startsWith("Semi"));
     delete x.params; // older pages kept the optimiser parameters here: they are moved into P (legacyOptParams)
     return x;
@@ -253,7 +256,7 @@
       const on = mx.vehicles.includes(n);
       return `<button class="chip${on ? " on" : " off"}" data-mixveh="${esc(n)}" title="${esc(n)}: ${D.vehicles[n].floor_eup} EUP floor, ${D.vehicles[n].payload_t} t payload, ${D.vehicles[n].fixed_chf_h || "bike"} CHF/h">${esc(n.replace(/ (3\.5|7\.5|18|40) t,?/, " $1 t").replace("Delivery van", "Van").replace("Semi-trailer", "Semi"))}</button>`;
     }).join("");
-    if (optActive()) return `<div class="pg-mix"><span class="dim">Mixed fleet: the route optimiser (section 01) chooses the vehicle type per delivery while it is on.</span></div>`;
+    if (planActive()) return `<div class="pg-mix"><span class="dim">Mixed fleet: the route planner (section 01, quick plan or full optimiser) chooses the vehicle type per delivery.</span></div>`;
     return `<div class="pg-mix"><label class="pg-mixon"><input type="checkbox" data-mix="on" ${mx.on ? "checked" : ""}> <b>Mixed fleet</b></label>
       <span class="pg-mixveh${mx.on ? "" : " dim"}">${chips}</span>
       <label class="pg-street${mx.on ? "" : " dim"}" title="ASSUMPTION: heavy vehicles (above 3.5 t) do not stop on living streets or service roads, except at stores with a big daily drop (own truck bay, parameter opt_street_rule_exempt_eup in the route optimiser card)"><input type="checkbox" data-mix="street" ${mx.streetRule ? "checked" : ""}> heavy vehicles skip living streets and service roads</label></div>`;
@@ -273,8 +276,8 @@
       (pages.length < MAX_PAGES ? `<button class="pg add" data-act="new" title="New page: starts as a copy of the page on screen">+ New page</button>` : "") +
       `<span class="pg-tools"><button class="pg-tool" data-act="rename">Rename</button>` +
       (curPage > 0 ? `<button class="pg-tool${confirmDelete === curPage ? " danger" : ""}" data-act="delete">${confirmDelete === curPage ? "Really delete?" : "Delete"}</button>` : "") + `</span>` +
-      (optActive()
-        ? `<label class="pg-drop" title="The route optimiser picks the load carriers per delivery: euro-pallets for big drops, roll containers for small ones (CST units, 1 EUP = 2 roll containers). Switch the optimiser off in section 01 to set one carrier for all."><span>Load carrier</span> <select id="carrier" disabled><option>Per delivery (route optimiser)</option></select></label>`
+      (planActive()
+        ? `<label class="pg-drop" title="The route planner picks the load carriers per delivery: euro-pallets for big drops, roll containers for small ones (CST units, 1 EUP = 2 roll containers). Switch the cost model to the sheet formula to set one carrier for all."><span>Load carrier</span> <select id="carrier" disabled><option>Per delivery (route planner)</option></select></label>`
         : `<label class="pg-drop" title="Load carrier for the last mile. Both are CST units: 1 EUP = 2 roll containers. The model still calculates everything in EUP; the carrier sets the smallest unit a vehicle can load (capacity step: roll container 0.5 EUP, pallet 1 EUP)."><span>Load carrier</span> <select id="carrier">${carrierOptions(state.P.capacity_rounding_step_eup)}</select></label>`) +
       `<span class="pg-note">${curPage === 0 ? "Reference page: starts from the base data on every load." : "Own settings, customers and demand. The other pages stay as they are."}</span>` +
       (curPage > 0 ? mixBarHtml(esc) : "");
@@ -386,24 +389,26 @@
     return { customers: custs, cats };
   }
   /** The mixed fleet is only on for pages other than the Test page. */
-  /** The route optimiser replaces the single-vehicle plan and the older mixed fleet (routed mode only). */
-  const optActive = () => !!(state.opt && state.opt.on && state.mode === "routed" && window.CSTOptimizer);
-  const mixActive = () => !optActive() && curPage > 0 && state.mix.on && state.mode === "routed";
+  /** The route planner (quick plan by default, the full optimiser when switched on) replaces the single-vehicle plan and the
+   *  older mixed fleet (routed mode only). */
+  const planActive = () => !!(state.mode === "routed" && window.CSTOptimizer);
+  const optActive = () => planActive() && !!(state.opt && state.opt.on);
+  const mixActive = () => !planActive() && curPage > 0 && state.mix.on && state.mode === "routed";
   /** Vehicle types the optimiser may use: the page's choice plus the scenario's last-mile vehicle (today's reference plan). */
   const optVehicles = (lmVehicle) => { // fixed order (the data's), so the same choice always gives the same plan
     const want = new Set(state.opt.vehicles.concat([lmVehicle]));
     return Object.values(D.vehicles).filter((v) => want.has(v.name) && !v.name.startsWith("Semi"));
   };
   function getPlan(P, lmVehicle, hubLocation, noMix) {
-    const useMix = mixActive() && !noMix, useOpt = optActive() && !noMix;
+    const useMix = mixActive() && !noMix, useOpt = planActive() && !noMix, fast = !optActive();
     const key = JSON.stringify([lmVehicle, hubLocation, routeKey(P), state.enabled, state.cats, state.custOff, state.custKg, state.dropLever ? P.drop_size_eup : 0,
-      useMix ? [state.mix.vehicles, state.mix.streetRule, P.opt_street_rule_exempt_eup] : 0, useOpt ? [optVehicles(lmVehicle).map((v) => v.name), OPT_PARAMS.map((n) => P[n]), state.mix.streetRule] : 0,
+      useMix ? [state.mix.vehicles, state.mix.streetRule, P.opt_street_rule_exempt_eup] : 0, useOpt ? [fast, optVehicles(lmVehicle).map((v) => v.name), OPT_PARAMS.map((n) => P[n]), state.mix.streetRule] : 0,
       regOn() ? [P._regCtx || regCtx(),state.policy,P._future] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
     if (planCache.has(key)) return planCache.get(key);
     const vehicle = D.vehicles[lmVehicle];
     const inp = planInputs(P);
     const mixed = useMix ? { vehicles: state.mix.vehicles.map((n) => D.vehicles[n]).filter(Boolean), streetRule: state.mix.streetRule, roadFor: (v) => roadMatrix(P, v) } : null;
-    const optimise = useOpt ? { vehicles: optVehicles(lmVehicle), streetRule: state.mix.streetRule, roadFor: (v) => roadMatrix(P, v) } : null;
+    const optimise = useOpt ? { vehicles: optVehicles(lmVehicle), streetRule: state.mix.streetRule, roadFor: (v) => roadMatrix(P, v), fast } : null;
     const memory = memoryFor("plan|" + key);
     const plan = window.CSTRouting.planLegal(P, vehicle, inp.customers, inp.cats,
       { hub: hubLocation === "City edge" ? "edge" : "inner", enabled: state.enabled, mixed, optimise, regs: regsOpts(P), weights: window.CSTConsol ? window.CSTConsol.weights() : undefined, memory, roadsFor: (v, blocked) => roadMatrix(P, v, blocked) });
@@ -572,7 +577,7 @@
     if (window.CSTWorkbook) window.CSTWorkbook.render(state, selectHub);
     updateMapCard(out.plan, r, effState);
     renderMixCard(out.plan, r);
-    if (window.CSTOptUI) window.CSTOptUI.render({ state, plan: out.plan, result: r, active: optActive(), vehicles: lmCandidates().map((v) => v.name),
+    if (window.CSTOptUI) window.CSTOptUI.render({ state, plan: out.plan, result: r, active: planActive(), vehicles: lmCandidates().map((v) => v.name),
       lmVehicle: effState.sc.lm_vehicle, onChange: () => { state.preset = null; renderPageBar(); schedule(); },
       select: (i) => { if (window.CSTCustDemand) window.CSTCustDemand.select(i, false); window.CSTMap.setCustomerView(state.custOff, i); } });
     if (window.CSTConsol) window.CSTConsol.render({ plan: out.plan, onChange: schedule });
@@ -641,7 +646,7 @@
       <div class="legend">${Object.entries(window.CSTCharts.WINDOW_COLORS).map(([e, c]) => `<div><span class="swatch" style="background:${c}"></span>tour for window until ${String(e).padStart(2, "0")}:00</div>`).join("")}
         <div><span class="dot" style="background:#fff"></span>customer served by now</div></div>`;
     document.getElementById("map-note").innerHTML = state.mode === "routed"
-      ? (plan.opt ? "Tours: route optimiser (card below). It picks the load carriers and the vehicle type for every delivery, routes each type on its own legal streets (windows, legal street at the arrival minute, nearest neighbour + 2-opt, merge and relocate, shifts), then learns from the tours and moves deliveries that are cheaper elsewhere." : "") + (plan.opt ? "" : plan.road
+      ? (plan.opt ? (plan.opt.fast ? "Tours: quick plan (route planner card below)." : "Tours: route optimiser (card below).") + " It picks the load carriers and the vehicle type for every delivery, routes each type on its own legal streets (windows, legal street at the arrival minute, nearest neighbour + 2-opt, merge and relocate, shifts), then learns from the tours and moves deliveries that are cheaper elsewhere." : "") + (plan.opt ? "" : plan.road
         ? "Tours: in-browser heuristic (sweep per delivery window, nearest neighbour + 2-opt on drive time, shifts ≤ max shift). Every leg is the fastest route on the OpenStreetMap street network: one-way streets, speed limits (or our class defaults where OSM has none), the vehicle's top speed and an urban traffic factor. Numbers on the vehicles are driver shifts."
         : "Tours: in-browser heuristic. Street routing is switched off, so distances are straight lines × detour factor and the lines on the map are not street routes.")
       : "The cost now uses the sheet formula; the tours on the map are the routed plan for the same settings, shown for illustration.";

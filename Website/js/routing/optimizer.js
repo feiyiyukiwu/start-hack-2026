@@ -29,6 +29,12 @@
   const EPS = 1e-9;
   /* CST: 1 EUP = 2 roll containers (handbook sec. 2, data pack tab 5_System), so floor space is counted in half-EUP slots. */
   const STEP = 0.5;
+  /* Quick plan settings (solver settings, not model inputs; the page's default planner, see plan()): learning steps after the
+   * starting plans, whether every vehicle type is tried once as the backbone, and whether today's rule is NOT routed in full at
+   * the end (it is then compared on the quick router only, which ranks plans the same way). Benchmarked on nine Kreis 4/5 days
+   * (base, edge hub, demand x0.5 / x2, drops x3, 7.5 t / 18 t / bike scenario vehicle, premium): same or lower CHF/pallet
+   * than the optimiser loop on every one, in less time. */
+  const FAST = { rounds: 1, skipFullBase: true, backbones: true };
 
   /* The VALUES, units and sources of the optimiser parameters have one home: Website/data/assumptions.csv (origin ASSUMPTION,
    * built into window.CST_DATA.params by tools/build-data.ps1). Here only the input range the page accepts (odd input is
@@ -95,6 +101,10 @@
     const R = window.CSTRouting && window.CSTRouting._int;
     if (!R || !stops.length) return null;
     const Q = params(P);
+    // QUICK PLAN (the page's default while the optimiser switch is off): the same profile, estimate, starting plans and street
+    // router, but ONE learning step instead of the loop (calibrate on the routed tours, then move every delivery that is clearly
+    // cheaper elsewhere at once), only the chosen plan routed in full, and on a legal re-check only the kept plan, in full.
+    const fast = !!mix.fast;
     const t0 = (typeof performance !== "undefined" ? performance : Date).now();
     const now = () => (typeof performance !== "undefined" ? performance : Date).now() - t0;
     const warnings = [];
@@ -417,15 +427,15 @@
     if (warm) {
       const idx = new Map(cands.map((c, ci) => [c.key, ci]));
       const aw = prof.map((p, i) => { const ci = idx.get(warm[p.cust]); return ci !== undefined && est[ci][i].ok ? ci : cheapest(i, -1); });
-      if (!tried.has(aw.join(","))) { tried.add(aw.join(",")); record("Plan of the previous legal check, on the streets that are still open", evaluate(aw), 0); }
+      if (!tried.has(aw.join(","))) { tried.add(aw.join(",")); record("Plan of the previous legal check, on the streets that are still open", evaluate(aw, fast), 0); }
     } else {
       // starting plans: every vehicle type once as the backbone (wherever it may go, the cheapest legal type elsewhere),
       // then every delivery to its cheapest type by the estimate. A truck only pays with enough deliveries, which single
       // moves cannot build up, so the loop starts from the best of these.
       cands.forEach((c, ci) => {
-        if (ci === mainIdx || c.early) return;
+        if ((fast && !FAST.backbones) || ci === mainIdx || c.early) return;
         const a = backbone(ci);
-        if (a.filter((x) => baseOf(x) === ci && x >= 0).length < 0.25 * prof.length || tried.has(a.join(","))) return;
+        if (a.filter((x) => x >= 0 && baseOf(x) === ci).length < 0.25 * prof.length || tried.has(a.join(","))) return;
         tried.add(a.join(","));
         record(`Start: ${shortName(c.v.name)} as the backbone wherever it may go`, evaluate(a), 0);
       });
@@ -441,9 +451,9 @@
         record("Start: every delivery to its cheapest type by the effort estimate", evaluate(a1), changed);
       }
     }
-    let limit = Math.max(1, Math.ceil(Q.opt_max_move_share * prof.length));
-    let last = best, stopReason = `${Q.opt_iterations} learning rounds done`;
-    const rounds = warm ? 0 : Math.round(Q.opt_iterations);
+    let limit = fast ? prof.length : Math.max(1, Math.ceil(Q.opt_max_move_share * prof.length));
+    let last = best, stopReason = fast ? `quick plan: ${FAST.rounds} learning step${FAST.rounds > 1 ? "s" : ""}` : `${Q.opt_iterations} learning rounds done`;
+    const rounds = warm ? 0 : fast ? FAST.rounds : Math.round(Q.opt_iterations);
     let idle = 0;
     if (warm) stopReason = "re-check of the same day: the previous plan was kept and routed again";
     for (let r = 0; r < rounds; r++) {
@@ -453,6 +463,7 @@
       const pm = proposeMoves(best, observed(best), limit, tried);
       if (!pm.moves.length) { stopReason = "converged: no delivery is clearly cheaper on another vehicle type"; break; }
       if (pm.seen) { // the same plan was already tried: take smaller steps
+        if (fast) { stopReason = "quick plan: the learning step proposed a plan already tried"; break; }
         if (limit === 1) { stopReason = "converged: every remaining move was tried and did not pay"; break; }
         limit = Math.max(1, Math.floor(limit / 2)); r--; continue;
       }
@@ -470,7 +481,7 @@
     // ---- final: the best learned plan and today's rule, both routed in full (merge and relocate tours); the better one wins
     const learned = best;
     let final = evaluate(learned.assign, true), fullBase = null;
-    if (a0) {
+    if (a0 && !(fast && FAST.skipFullBase)) {
       fullBase = a0.join(",") === learned.assign.join(",") ? final : evaluate(a0, true);
       if (better(fullBase, final)) final = fullBase;
     }
@@ -559,6 +570,7 @@
       }));
     }
     const report = {
+      fast, learnedQuick: { per: learned.per, unserved: learned.unserved },
       params: Q, history, stopReason, deliveries, vehicles, median: med, routedGroups: routed,
       street: { on: !!mix.streetRule && !!ref, lightOnly: narrow.size, bay: bayExempt.size }, ms: Math.round(now()), warm: !!warm,
       assignment: Object.fromEntries(prof.map((p, i) => [p.cust, best.assign[i] >= 0 ? cands[best.assign[i]].key : null])),
@@ -571,5 +583,5 @@
       byVehicle, summary, warnings, report };
   }
 
-  window.CSTOptimizer = { plan, params, carriers, DEFAULTS, STEP };
+  window.CSTOptimizer = { plan, params, carriers, DEFAULTS, STEP, FAST };
 })();

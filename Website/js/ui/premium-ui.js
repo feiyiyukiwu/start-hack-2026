@@ -63,8 +63,8 @@
       const rows = [...premiumRows(c.plan).values()].sort((a, b) => (b.early - a.early) || a.arr - b.arr);
       const nEarly = rows.filter((x) => x.early && x.arr <= P.premium_deadline_h * 60 + 1e-6).length;
       const list = ui.all ? rows : rows.slice(0, 12);
-      const decided = rep ? `The route optimiser chose to serve <b>${nEarly}</b> of <b>${rows.length}</b> premium customers early: for those, early delivery (surcharge minus the extra night tours) beat serving them later; for the others it did not.`
-        : `Without the route optimiser every premium customer is served early when a vehicle can reach it before ${clock(P.premium_deadline_h * 60)}.`;
+      const decided = rep ? `The route ${c.plan.opt.fast ? "planner (quick plan)" : "optimiser"} chose to serve <b>${nEarly}</b> of <b>${rows.length}</b> premium customers early: for those, early delivery (surcharge minus the extra night tours) beat serving them later; for the others it did not.`
+        : `Without the route planner every premium customer is served early when a vehicle can reach it before ${clock(P.premium_deadline_h * 60)}.`;
       body = `<div class="mix-cmp opt-kpis">
           <div><span class="dim">Premium customers served early</span><b>${nEarly} / ${rows.length}</b></div>
           <div><span class="dim">Pallets delivered early</span><b>${f(pr.eup, 1)}</b><small class="dim"> of ${f(pr.wanted, 1)} EUP/day</small></div>

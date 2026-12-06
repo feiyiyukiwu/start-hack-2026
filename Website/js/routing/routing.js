@@ -971,14 +971,24 @@
    * Fastest-route matrix hubs + customers on the OSM street graph for one vehicle (null = street routing off or unavailable).
    * ctx: regulation context {day, holiday, permits} or null; blocked: Set of arcs closed because they were illegal at their arrival time.
    */
+  const edgeTables = new Map(); // vehicle + rule context -> regulation street table (see streetMatrix)
   function streetMatrix(P, vehicle, customers, ctx, blocked) {
     if (P.routing_use_roads !== 1 || !vehicle || !window.CSTRoads || !window.CSTRoads.available()) return null;
     let reg = null;
     if (ctx && window.CSTRegs && window.CSTRegs.ready()) {
       const g = window.CSTRoads.build();
-      const t = window.CSTRegs.edgeTable(vehicle, ctx, g.E);
-      let nClosed = 0;
-      for (let e = 0; e < g.E; e++) if (t.closed[e]) nClosed++;
+      // the street table of a vehicle under one rule context never changes: build it once (a plan asks for it hundreds of times)
+      const tk = JSON.stringify([vehicle, ctx, g.E]);
+      let te = edgeTables.get(tk);
+      if (!te) {
+        const tab = window.CSTRegs.edgeTable(vehicle, ctx, g.E);
+        let n = 0;
+        for (let e = 0; e < g.E; e++) if (tab.closed[e]) n++;
+        te = { t: tab, nClosed: n };
+        edgeTables.set(tk, te);
+        if (edgeTables.size > 64) edgeTables.delete(edgeTables.keys().next().value);
+      }
+      const t = te.t, nClosed = te.nClosed;
       const b = blocked || new Set();
       reg = { closed: t.closed, destOnly: t.destOnly, blocked: b, sig: JSON.stringify([ctx, nClosed, [...b].sort((p, q) => p - q)]) };
     }
