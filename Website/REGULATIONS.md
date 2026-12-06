@@ -5,10 +5,10 @@ The workbook `Zurich_Traffic_Regulations_Kreis_1_4_5.xlsx` is the only source of
 ## Data flow
 
 ```
-Prototype/data/regulations/source/*.xlsx      unmodified copy of the workbook (read-only)
-        |  python3 tools/import_regulations.py   (run from Prototype/)
+Website/data/regulations/source/*.xlsx        unmodified copy of the workbook (read-only)
+        |  python3 tools/import_regulations.py   (run from Website/)
         v
-Prototype/data/regulations/*.json             backend database, ALL districts incl. Kreis 1
+Website/data/regulations/*.json               backend database, ALL districts incl. Kreis 1
 Website/js/data/regulations.js                browser data: Kreis 4/5 + network-wide rules only
 ```
 
@@ -77,21 +77,21 @@ Section "Regulations" (`js/regulations-ui.js`): overall badge, weekday / public-
 | Consolidation-hub street | No exact street for the hub | Hub legs checked at district/network level only. |
 | About 12 deliveries | Customer address not matched to any street | Status Needs verification, listed in the panel. |
 
-The complete machine-readable list is `Prototype/data/regulations/unmatched.json` and `gaps.json`.
+The complete machine-readable list is `Website/data/regulations/unmatched.json` and `gaps.json`.
 
 ## Updating when the workbook changes
 
 ```bash
-cp NEW_WORKBOOK.xlsx Prototype/data/regulations/source/Zurich_Traffic_Regulations_Kreis_1_4_5.xlsx
-cd Prototype && python3 tools/import_regulations.py
+cp NEW_WORKBOOK.xlsx Website/data/regulations/source/Zurich_Traffic_Regulations_Kreis_1_4_5.xlsx
+cd Website && python3 tools/import_regulations.py
 python3 -m unittest discover tests
 cd .. && bash Website/tools/run-regs-tests.sh
 ```
 
-Then read `Prototype/data/regulations/unmatched.json` for new rules to match. If a new vehicle or class appears, add a row to `vehicle_mapping.csv` with a source. After a road-graph change the importer recomputes the matches (a graph signature guards against stale ones).
+Then read `Website/data/regulations/unmatched.json` for new rules to match. If a new vehicle or class appears, add a row to `vehicle_mapping.csv` with a source. After a road-graph change the importer recomputes the matches (a graph signature guards against stale ones).
 
 ## Tests
 
 - `bash Website/tools/run-regs-tests.sh`: headless on macOS (JavaScriptCore), includes the hidden Kreis 1 data. Scenarios A (time), B (vehicle), C (routing), D (district), E (legs), F (night/Sunday/windows), G (uncertainty), H (full plan).
 - `Website/tests-regulations.html`: the same tests in a browser (Kreis 4/5 only).
-- `python3 -m unittest discover tests` in `Prototype/`: importer tests.
+- `python3 -m unittest discover tests` in `Website/`: importer tests (needs numpy and openpyxl).

@@ -1,7 +1,7 @@
 /* Regulation engine: Zurich traffic and delivery rules as HARD constraints (no DOM, no UI).
  *
  * Source of truth: window.CST_DATA.regulations, generated from the regulation workbook by
- * Prototype/tools/import_regulations.py (rules keep their workbook ID, source URL, legal reference and verification status).
+ * Website/tools/import_regulations.py (rules keep their workbook ID, source URL, legal reference and verification status).
  * This file only evaluates those records; it adds no regulation of its own. The few interpretation choices it makes are
  * listed in Website/REGULATIONS.md and are conservative: a restriction is applied, an exemption only when the workbook
  * records it as an exemption, and anything unknown is NEEDS_VERIFICATION, never "allowed".

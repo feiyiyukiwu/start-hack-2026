@@ -1,6 +1,6 @@
 /* Regulation tests (scenarios A-H of the brief plus extras). Runs in a browser (tests-regulations.html) and headless on macOS:
  *   osascript -l JavaScript Website/tools/run-js.js "$PWD" <files...>   (see Website/tools/run-regs-tests.sh)
- * Kreis 1 lives only in the backend dataset: window.CST_FULL_REGS (Prototype/data/regulations/engine_all_districts.json) when provided. */
+ * Kreis 1 lives only in the backend dataset: window.CST_FULL_REGS (Website/data/regulations/engine_all_districts.json) when provided. */
 (function (g) {
   "use strict";
   const D = g.CST_DATA, R = g.CSTRegs, S = R.STATUS;

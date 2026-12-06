@@ -1,4 +1,5 @@
-/* In-browser last-mile routing for one planning day (ports the logic of Prototype/src/lastmile.py).
+/* In-browser last-mile routing for one planning day (originally ported from the Python prototype's lastmile.py;
+ * it needs nothing from Prototype/).
  *
  * The Python prototype solves a VRP with time windows on the OSM road graph (OR-Tools).
  * Here we need answers in a few milliseconds while the jury drags sliders, so we use a

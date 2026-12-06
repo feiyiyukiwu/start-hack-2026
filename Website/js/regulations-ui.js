@@ -131,7 +131,7 @@
     const R = RG();
     const root = document.getElementById("reg-root");
     if (!root) return;
-    if (!R || !R.ready()) { root.innerHTML = '<div class="card"><b>No regulation data loaded.</b> Run Prototype/tools/import_regulations.py. Without it the plan cannot be shown to be legal.</div>'; return; }
+    if (!R || !R.ready()) { root.innerHTML = '<div class="card"><b>No regulation data loaded.</b> Run Website/tools/import_regulations.py. Without it the plan cannot be shown to be legal.</div>'; return; }
     ctx = Object.assign({}, context, { vehicles: window.CST_DATA.vehicles });
     const c = ctx, S = R.STATUS, reg = c.state.reg, meta = R.data().meta;
     const ps = planStatus(c.plan);
