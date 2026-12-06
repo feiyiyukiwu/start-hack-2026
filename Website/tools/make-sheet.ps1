@@ -64,6 +64,13 @@ if (-not $active.Count) { throw 'no active district in districts.csv' }
 
 # ---------------------------------------------------------------- customers
 $customers = New-Object Collections.Generic.List[object]
+# premium_early (ASSUMPTION): a customer whose own preferred delivery window opens before 06:00 needs its goods before the
+# normal day tours start (06:00 without night work), so it is taken as willing to pay the premium early-delivery surcharge.
+function Premium($window) {
+    $m = [regex]::Match([string]$window, '^\s*(\d{1,2}):(\d{2})')
+    if (-not $m.Success) { return 'no' }
+    if (([int]$m.Groups[1].Value * 60 + [int]$m.Groups[2].Value) -lt 360) { return 'yes' } else { return 'no' }
+}
 function Rc($eup) { return [int][math]::Max(1, [math]::Ceiling((Num $eup) / $EUP_PER_RC - 1e-9)) }
 foreach ($r in (Read-Table 'supermarkets.csv')) {
     $customers.Add([pscustomobject][ordered]@{
@@ -74,6 +81,7 @@ foreach ($r in (Read-Table 'supermarkets.csv')) {
         deliveries_week_bundled = ''                      # supermarkets have one delivery profile only
         deliveries_week_separate = (Txt (Num $r.deliveries_week) 3)
         load_carrier = $r.load_carrier
+        premium_early = (Premium $r.preferred_window)
     })
 }
 foreach ($r in (Read-Table 'restaurants.csv')) {
@@ -85,6 +93,7 @@ foreach ($r in (Read-Table 'restaurants.csv')) {
         deliveries_week_bundled = (Txt (Num $r.bundled_deliveries_week) 3)
         deliveries_week_separate = (Txt (Num $r.separate_deliveries_week) 3)
         load_carrier = $r.load_carrier
+        premium_early = (Premium $r.preferred_window)
     })
 }
 if (@($customers | Select-Object -ExpandProperty id -Unique).Count -ne $customers.Count) { throw 'duplicate customer id' }

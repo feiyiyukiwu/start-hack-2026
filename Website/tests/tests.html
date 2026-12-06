@@ -200,6 +200,27 @@
     }
   }
 
+  // premium early delivery (premium_delivery switch, column premium_early of the sheet)
+  {
+    const van = D.vehicles["Delivery van 3.5 t, electric"];
+    const prem = D.customers.filter((cu) => cu[5] === 1).length;
+    truthy(`sheet marks premium customers (${prem} of ${D.customers.length}, preferred window before 06:00)`, prem > 0 && prem < D.customers.length);
+    const off = CSTRouting.planDay(Object.assign({}, PARAMS, { premium_delivery: 0 }), van, D.customers, D.categories, { hub: "inner" });
+    truthy("premium off: no early pallets", off.ok && off.totals.premium_eup === 0);
+    const P1 = Object.assign({}, PARAMS, { premium_delivery: 1, premium_start_h: 4, premium_deadline_h: 6 });
+    const on = CSTRouting.planDay(P1, van, D.customers, D.categories, { hub: "inner" });
+    let outside = 0, early = 0;
+    if (on.ok) for (const fl of on.fleets) for (const t of fl.tours) t.seq.forEach((node, k) => {
+      if (!fl.nodes[node].early) return;
+      early++;
+      if (t.arr[k] < 4 * 60 - 1e-6 || t.arr[k] > 6 * 60 + 1e-6) outside++;
+    });
+    truthy(`premium on: ${early} early stops, all delivered between 04:00 and 06:00`, on.ok && early > 0 && outside === 0 && on.totals.premium_eup > 0);
+    truthy("premium on: every pallet still delivered", on.ok && Math.abs(on.totals.pallets - off.totals.pallets) < 1e-6);
+    const odd = CSTRouting.planDay(Object.assign({}, P1, { premium_deadline_h: 2, premium_surcharge_chf_per_pallet: -5, premium_start_h: NaN }), van, D.customers, D.categories, { hub: "inner" });
+    truthy("premium with odd input (deadline before start, negative surcharge, NaN) plans without early stops and does not throw", odd.ok && odd.totals.premium_eup === 0);
+  }
+
   document.getElementById("out").innerHTML = lines.join("\n");
   document.getElementById("summary").innerHTML = `<h2 class="${fail ? "fail" : "pass"}">${pass} passed, ${fail} failed</h2>`;
   document.title = `${fail ? "FAIL" : "PASS"} ${pass}/${pass + fail}`;

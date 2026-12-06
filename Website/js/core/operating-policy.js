@@ -85,6 +85,12 @@
     const denom = r.lastmile_mode === "routed" ? Math.max(pal, 1e-9) : demand;
     const roadLines = { "LSVA (current statutory rate)": rows[0].cost / roadDenom, "Night-work compensation (estimate)": wage * night(a) * (roadNight + num(a.hubHours)) / roadDenom, "Declared permit costs": num(a.fees)/roadDenom };
     const cstLines = { "LSVA (current statutory rate)": rows.slice(1).reduce((s,x)=>s+x.cost,0)/denom, "Night-work compensation (estimate)": wage * night(b) * (cstNight + num(b.hubHours))/denom, "Declared permit costs": num(b.fees)/denom };
+    // premium early delivery (ASSUMPTION): the surcharge the receivers pay for pallets delivered before the premium deadline is
+    // revenue of the CST chain, shown as a negative line so the CST cost per pallet is net of it (CST side only)
+    const premEup = r.lastmile_mode === "routed" && P.premium_delivery === 1 ? parts.reduce((n, x) => n + (x.totals.premium_eup || 0), 0) : 0;
+    if (premEup > 0) cstLines["Premium early-delivery surcharge (revenue)"] = -Math.max(0, P.premium_surcharge_chf_per_pallet || 0) * premEup / denom;
+    r.premium = P.premium_delivery === 1 ? { eup: premEup, stops: parts.reduce((n, x) => n + (x.totals.premium_stops || 0), 0),
+      wanted: parts.reduce((n, x) => n + (x.totals.premium_wanted_eup || 0), 0), surcharge: P.premium_surcharge_chf_per_pallet, per_pallet: premEup > 0 ? -cstLines["Premium early-delivery surcharge (revenue)"] : 0 } : null;
     if(reg.day===6 || reg.holiday) {
       roadLines["Temporary Sunday / holiday work (estimate)"]=a.sundayTemp?wage*.5*(roadHours+num(a.hubSundayHours))/roadDenom:0;
       cstLines["Temporary Sunday / holiday work (estimate)"]=b.sundayTemp?wage*.5*(cstHours+num(b.hubSundayHours))/denom:0;
@@ -124,7 +130,7 @@
     if (!a.sunday && (reg.day===6 || reg.holiday)) reasons.push("Direct Sunday/holiday work not confirmed");
     if (!b.sunday && (reg.day===6 || reg.holiday)) reasons.push("CST Sunday/holiday work not confirmed");
     if (!a.night && (roadNight>1e-6 || num(a.hubHours)>0)) reasons.push("Direct night work not confirmed");
-    if (!b.night && (cstNight>1e-6 || num(b.hubHours)>0)) reasons.push("CST night work not confirmed");
+    if (!b.night && (cstNight>1e-6 || num(b.hubHours)>0)) reasons.push(premEup > 0 ? "CST premium early tours use night work (before 06:00): a night-work permit or temporary night work is needed" : "CST night work not confirmed");
     if (!directPlan && r.detail.h_road>P.max_shift_h) reasons.push("Direct tour exceeds shift");
     if (r.checks["Funicular capacity"]!=="OK") reasons.push("CST exceeds funicular capacity");
     if (rows.some(x=>x.rate>0 && !g.CSTRegs.profile(x.vehicle).electric && !euro(D.vehicles[x.vehicle],policy,x.side==="Direct"?"direct":"cst"))) reasons.push("Unconfirmed diesel Euro class: highest tariff used");

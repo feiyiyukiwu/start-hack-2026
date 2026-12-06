@@ -59,6 +59,23 @@
     return tot ? [w / tot, c / tot] : [0, 0];
   }
 
+  /** Willing to pay for premium early delivery: 6th value of the customer (data/sheet/customers.csv premium_early). A customer
+   *  list rebuilt by the page (own basket, switched off) keeps the same index, so the base data answers for it. */
+  const custPremium = (cu, idx) => {
+    if (cu.length > 5) return cu[5] === 1;
+    const base = window.CST_DATA && window.CST_DATA.customers && window.CST_DATA.customers[idx];
+    return !!base && base[5] === 1;
+  };
+
+  /** Premium early delivery (switch premium_delivery, all ASSUMPTION): null when off; odd input is clamped, never thrown. */
+  function premiumCfg(P) {
+    if (!P || P.premium_delivery !== 1) return null;
+    const num = (x, d) => (typeof x === "number" && isFinite(x) ? x : d);
+    const start = Math.min(12, Math.max(0, num(P.premium_start_h, 4)));
+    const deadline = Math.min(24, Math.max(start, num(P.premium_deadline_h, 6)));
+    return { start, deadline, surcharge: Math.max(0, num(P.premium_surcharge_chf_per_pallet, 0)) };
+  }
+
   function buildStops(customers, categories, dropScale, factor, enabled) {
     const stops = [];
     let acc = 0;
@@ -69,7 +86,7 @@
       const before = acc; acc += 1 / dropScale;
       if (Math.floor(acc + EPS) > Math.floor(before + EPS)) {
         stops.push({ cust: idx, lat: cu[0], lon: cu[1], cat: cu[2], name: cu[3],
-          eup: cat.eup_per_day * custFactor(cu) * dropScale * factor, ws: cat.window_start_h, we: cat.window_end_h });
+          eup: cat.eup_per_day * custFactor(cu) * dropScale * factor, ws: cat.window_start_h, we: cat.window_end_h, premium: custPremium(cu, idx) });
       }
     });
     return stops;
@@ -99,7 +116,8 @@
   }
 
   const ADDITIVE = ["pallets", "stops", "tours", "vehicles", "km", "drive_h", "service_h", "wait_h", "load_h", "vehicle_h",
-    "driver_h", "pre_deadline_vehicle_h", "driver_night_h", "unserved_stops", "unserved_eup", "split_stops", "cost_proxy", "co2_kg"];
+    "driver_h", "pre_deadline_vehicle_h", "driver_night_h", "unserved_stops", "unserved_eup", "split_stops", "cost_proxy", "co2_kg",
+    "premium_eup", "premium_stops", "premium_wanted_eup"];
 
   /** Route one fleet over `stops` from `hub`. All times in minutes after midnight. */
   function routeFleet(P, vehicle, stops, hub, capUnits, step, road, startMin, strict, mode) {
@@ -110,14 +128,28 @@
     // nodes: index 0 = hub, then (split) deliveries
     const nodes = [{ lat: hub[0], lon: hub[1], eup: 0, units: 0, ws: 0, we: 24, hub: true, pidx: road ? road.hubIdx : -1 }];
     let nSplit = 0;
+    // premium early delivery: an EARLY stop gets the window [premium start, premium deadline] (legal part of it when the regulation
+    // layer gave ews/ewe) and may ride on a night-work tour; every other stop keeps its window, and without night work it is never
+    // served before 06:00 (a night tour must not deliver a non-paying customer early). The optimiser decides s.early; without it
+    // every premium customer is served early when that is possible.
+    const prem = premiumCfg(P);
+    const work0 = P._policy && window.CSTPolicy ? window.CSTPolicy.settings(P._policy, P._policySide || "cst") : null;
+    const dayStartH = work0 && !work0.night ? 6 : 0;
     for (const s of stops) {
       // floor space: the stop's own load carriers when the optimiser chose them (s.slot, EUP), else the drop rounded up to the step
       const u = Math.max(1, Math.ceil((s.slot > 0 ? s.slot : s.eup) / step - EPS));
       const parts = Math.max(1, Math.ceil(u / capUnits));
       if (parts > 1) nSplit++;
+      let win0 = { ws: s.ws, we: s.we, nws: s.ws, nwe: s.we, early: false };
+      if (prem) {
+        const want = s.early === true || (s.early === undefined && s.premium);
+        const ews = s.ews ?? prem.start, ewe = s.ewe ?? Math.min(s.we, prem.deadline);
+        if (want && ewe > ews + EPS) win0 = { ws: ews, we: ewe, nws: Math.max(s.ws, dayStartH), nwe: s.we, early: true };
+        else win0 = { ws: Math.max(s.ws, dayStartH), we: s.we, nws: Math.max(s.ws, dayStartH), nwe: s.we, early: false };
+      }
       for (let k = 0; k < parts; k++) {
         const part = Math.min(capUnits, u - k * capUnits);
-        nodes.push(Object.assign({}, s, { eup: s.eup * part / u, units: part, pidx: road ? 2 + s.cust : -1 }));
+        nodes.push(Object.assign({}, s, win0, { eup: s.eup * part / u, units: part, pidx: road ? 2 + s.cust : -1 }));
       }
     }
     const n = nodes.length;
@@ -176,10 +208,25 @@
       departEarliest = startMin;
       startH = (departEarliest - fullLoadMin) / 60;
     }
-    const work = P._policy && window.CSTPolicy ? window.CSTPolicy.settings(P._policy,P._policySide || "cst") : null;
+    const work = work0;
     const trunk = P._directTrunkMin || 0;
-    if (work && !work.night) departEarliest = Math.max(departEarliest, 360 + fullLoadMin);
+    // no night work: nobody drives before 06:00. With hub_preload the hub (or warehouse) crew has loaded the vehicle before, so the
+    // first tour leaves at 06:00 sharp; without it the driver loads after 06:00.
+    const preload = P.hub_preload === 1;
+    if (work && !work.night) departEarliest = Math.max(departEarliest, 360 + (preload ? 0 : fullLoadMin));
     departEarliest += trunk;
+    // premium early tours (night work): from the premium start, heavy vehicles not before the end of the HGV night ban, never before
+    // the earliest legal minute of the regulation layer (estart); the vehicle is preloaded like the 06:00 tours
+    let departEarly = null;
+    if (prem && nodes.some((x) => x.early)) {
+      let e = (vehicle.hgv ? Math.max(prem.start, P.hgv_night_ban_end_h ?? 5) : prem.start) * 60 + (preload ? 0 : fullLoadMin);
+      for (const x of nodes) if (x.early && x.estart > e) e = x.estart;
+      departEarly = e + trunk;
+    }
+    /** Earliest departure of a tour: early when it serves a premium early stop, else the normal start. */
+    const depLo = (seq) => (departEarly !== null && seq.some((i) => nodes[i].early) ? departEarly : departEarliest);
+    /** First tour of a shift leaves loaded: the driver's shift starts at the departure, not before the loading. */
+    const preloaded = (seq) => preload && ((work && !work.night) || (departEarly !== null && seq.some((i) => nodes[i].early)));
     const driverRules = !!(work && vehicle.hgv);
     const maxShiftMin = P.max_shift_h * 60;
     const tourMax = Math.min(maxShiftMin,work ? 360 : Infinity) - fullLoadMin - 2 * trunk;
@@ -282,7 +329,7 @@
     }
     function feasible(seq) {
       // every stop inside its window when leaving as late as possible, and the tour fits one shift
-      const dep = latestDeparture(seq, departEarliest, 24 * 60);
+      const dep = latestDeparture(seq, depLo(seq), 24 * 60);
       if (dep === null) return false;
       const sim = simulate(seq, dep);
       return !!sim && sim.ret - dep <= tourMax + 1e-6;
@@ -293,7 +340,11 @@
     const unserved = [];
     for (let i = 1; i < n; i++) {
       const node = nodes[i];
-      if (!simulate([i], departEarliest)) { unserved.push(i); continue; }
+      if (!simulate([i], depLo([i]))) {
+        // a premium stop that cannot be reached early is served in its normal window (no surcharge)
+        if (node.early) { Object.assign(node, { ws: node.nws, we: node.nwe, early: false }); win[i] = [node.ws * 60, node.we * 60]; }
+        if (node.early || !simulate([i], departEarliest)) { unserved.push(i); continue; }
+      }
       const key = node.ws + "-" + node.we;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(i);
@@ -336,7 +387,7 @@
       const loadOf = (seq) => P.loading_fixed_min + unitsOf(seq) * step * P.loading_per_eup_min;
       // vehicle time of a tour = loading + driving + WAITING at windows (leaving as late as the windows allow); service time is the same either way
       const timeOf = (seq) => {
-        const dep = latestDeparture(seq, departEarliest, 24 * 60);
+        const dep = latestDeparture(seq, depLo(seq), 24 * 60);
         const sm = dep === null ? null : simulate(seq, dep);
         return sm ? sm.ret - dep + loadOf(seq) : Infinity;
       };
@@ -365,7 +416,7 @@
       const loadOf2 = (seq) => P.loading_fixed_min + unitsOf2(seq) * step * P.loading_per_eup_min;
       const tOf = (seq) => {
         if (!seq.length) return 0;
-        const dep = latestDeparture(seq, departEarliest, 24 * 60);
+        const dep = latestDeparture(seq, depLo(seq), 24 * 60);
         const sm = dep === null ? null : simulate(seq, dep);
         return sm ? sm.ret - dep + loadOf2(seq) : Infinity;
       };
@@ -412,10 +463,10 @@
       return { seq, units, loadMin: P.loading_fixed_min + units * step * P.loading_per_eup_min };
     });
     const info = tours.map((t, i) => {
-      let latest = latestDeparture(t.seq, departEarliest, 24 * 60);
-      if (latest === null) latest = departEarliest;
+      let latest = latestDeparture(t.seq, depLo(t.seq), 24 * 60);
+      if (latest === null) latest = depLo(t.seq);
       const first = t.seq[0];
-      const noWait = Math.max(departEarliest, Math.min(latest, win[first][0] - tmin(0, first)));
+      const noWait = Math.max(depLo(t.seq), Math.min(latest, win[first][0] - tmin(0, first)));
       return [latest, noWait, i];
     }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const shifts = [];
@@ -430,7 +481,7 @@
         if (!best || s.end > best.end) { best = s; bestDep = dep; }
       }
       let dep = best ? bestDep : noWait;
-      let sim = simulate(t.seq, dep) || simulate(t.seq, departEarliest);
+      let sim = simulate(t.seq, dep) || simulate(t.seq, depLo(t.seq));
       // sequence: every order of up to 6 stops is simulated on the real street times. The order with the best weighted score of time, cost and CO2
       // wins (weights: mode.weights, default time only); ties go to the order that delivers more pallets earlier. Windows and the shift stay hard limits.
       if (strict && sim && t.seq.length > 1) {
@@ -496,7 +547,7 @@
       }
       t.serviceMin = t.svc.reduce((s, x) => s + x, 0);
       if (best) { best.tours.push(i); best.end = t.ret + trunk; best.drive = (best.drive || 0) + t.drive + 2*trunk; t.shift = shifts.indexOf(best); }
-      else { shifts.push({ tours: [i], start: dep - t.loadMin - trunk, end: t.ret + trunk, drive: t.drive + 2*trunk }); t.shift = shifts.length - 1; }
+      else { shifts.push({ tours: [i], start: dep - (preloaded(t.seq) ? 0 : t.loadMin) - trunk, end: t.ret + trunk, drive: t.drive + 2*trunk }); t.shift = shifts.length - 1; }
     }
 
     const keptIdx = new Map();
@@ -538,8 +589,15 @@
         P._policy ? 23 : P.night_start_h ?? 23, P._policy ? 6 : P.night_end_h ?? 6), 0),
       unserved_stops: unserved.length, unserved_eup: unserved.reduce((s, i) => s + nodes[i].eup, 0),
       split_stops: nSplit, cost_proxy: sum((t) => t.metrics.cost), co2_kg: sum((t) => t.metrics.co2 || 0), co2_known: co2km !== null,
+      premium_eup: 0, premium_stops: 0, premium_wanted_eup: 0,
     };
-    return { totals, tours, shifts, nodes, warnings, departEarliest, startH };
+    if (prem) { // pallets that pay the premium: delivered on an early stop before the premium deadline
+      for (let i = 1; i < n; i++) if (nodes[i].premium) totals.premium_wanted_eup += nodes[i].eup;
+      for (const t of tours) t.seq.forEach((node, k) => {
+        if (nodes[node].early && t.arr[k] <= prem.deadline * 60 + 1e-6) { totals.premium_eup += nodes[node].eup; totals.premium_stops++; }
+      });
+    }
+    return { totals, tours, shifts, nodes, warnings, departEarliest, departEarly, startH };
   }
 
   function fmtClock(h) {
@@ -560,6 +618,9 @@
     const out = { stops: [], flagged: [], excluded: [], startMin: st.minute, wantedStartMin: baseStart, adjustments: [], noLegalTime: st.none, info: new Map() };
     if (st.adjusted) out.adjustments.push({ what: "start", from: baseStart, to: st.minute, reasons: st.reasons.map((r) => r.why) });
     if (st.none) out.adjustments.push({ what: "no legal start", reasons: st.reasons.map((r) => r.why) });
+    const prem = premiumCfg(P);
+    const stE = prem && stops.some((s) => s.premium)
+      ? RG.earliestStart(vehicle, regs.ctx, regs.kreis, (vehicle.hgv ? Math.max(prem.start, P.hgv_night_ban_end_h ?? 5) : prem.start) * 60) : null;
     for (const stop of stops) {
       const dest = regs.dest(stop.cust);
       const w = RG.legalWindow(vehicle, dest, regs.ctx, Math.max(stop.ws * 60, st.minute), stop.we * 60);
@@ -570,6 +631,12 @@
         continue;
       }
       const legal = Object.assign({}, stop, { ws: w.a / 60, we: w.b / 60, reg: rec });
+      // premium early delivery: the legal part of [premium start, premium deadline] for this vehicle (routeFleet uses it when the
+      // stop is served early); estart = earliest legal departure of an early tour
+      if (stE && !stE.none && stop.premium) {
+        const wE = RG.legalWindow(vehicle, dest, regs.ctx, Math.max(prem.start * 60, stE.minute), Math.min(stop.we, prem.deadline) * 60);
+        if (!wE.none && wE.b > wE.a) Object.assign(legal, { ews: wE.a / 60, ewe: wE.b / 60, estart: stE.minute });
+      }
       out.stops.push(legal);
       if (w.status !== ST.OK) out.flagged.push(rec);
     }
@@ -1081,5 +1148,5 @@
   }
 
   window.CSTRouting = { routeFleet, planDay, planLegal, streetMatrix, auditPlan, priceRouted, districtOverrides, districtAreaKm2, havKm, fmtClock,
-    _int: { routeFleet, applyRegulations, capacityUnits, noRoute, ADDITIVE } }; // building blocks for js/routing/optimizer.js
+    _int: { routeFleet, applyRegulations, capacityUnits, noRoute, ADDITIVE, premiumCfg } }; // building blocks for js/routing/optimizer.js
 })();

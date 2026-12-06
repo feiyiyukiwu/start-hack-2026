@@ -9,7 +9,13 @@
     "capacity_rounding_step_eup", "stop_service_fixed_min", "stop_service_min_per_eup", "loading_fixed_min", "loading_per_eup_min",
     "max_shift_h", "lm_start_h", "hgv_night_ban_end_h", "routing_detour_factor", "min_driver_shift_h", "offhours_deadline_h",
     "night_start_h", "night_end_h", "hub_lat", "hub_lon", "hub_edge_lat", "hub_edge_lon",
-    "routing_use_roads", "urban_speed_factor", ...Object.keys(D.params).filter((k) => k.startsWith("speed_kmh_"))];
+    "routing_use_roads", "urban_speed_factor", "premium_delivery", "premium_start_h", "premium_deadline_h", "premium_surcharge_chf_per_pallet", "hub_preload",
+    ...Object.keys(D.params).filter((k) => k.startsWith("speed_kmh_"))];
+  /** Plan cache key part of the routing inputs. The premium inputs count only while premium delivery is on (and never for the
+   *  direct truck, which has premium_delivery 0): a new key starts from the street memory of that moment, so an input that
+   *  changes nothing must not create one. */
+  const PREMIUM_INPUTS = new Set(["premium_start_h", "premium_deadline_h", "premium_surcharge_chf_per_pallet"]);
+  const routeKey = (P) => ROUTE_PARAMS.map((n) => (P.premium_delivery !== 1 && PREMIUM_INPUTS.has(n) ? null : P[n]));
 
   const WB = D.workbook || null;
   /** Rank-1 hub of each group is the default (project workbook); rank 2 can be picked on the map or in the hub card. */
@@ -366,7 +372,7 @@
   };
   function getPlan(P, lmVehicle, hubLocation, noMix) {
     const useMix = mixActive() && !noMix, useOpt = optActive() && !noMix;
-    const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats, state.custOff, state.custKg, state.dropLever ? P.drop_size_eup : 0,
+    const key = JSON.stringify([lmVehicle, hubLocation, routeKey(P), state.enabled, state.cats, state.custOff, state.custKg, state.dropLever ? P.drop_size_eup : 0,
       useMix ? [state.mix.vehicles, state.mix.streetRule, P.opt_street_rule_exempt_eup] : 0, useOpt ? [optVehicles(lmVehicle).map((v) => v.name), OPT_PARAMS.map((n) => P[n]), state.mix.streetRule] : 0,
       regOn() ? [P._regCtx || regCtx(),state.policy,P._future] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
     if (planCache.has(key)) return planCache.get(key);
@@ -387,9 +393,9 @@
   function getDirectPlan(P,sc) {
     if (!regOn() || P.routing_use_roads!==1) return null;
     const v=D.vehicles[sc.road_vehicle], inp=planInputs(P), ctx=regCtx("direct",P._future);
-    const DP=Object.assign({},P,{lm_start_h:P.road_tour_start_h, lm_bundling:P.road_bundle_shippers, _policySide:"direct",_regCtx:ctx,
+    const DP=Object.assign({},P,{lm_start_h:P.road_tour_start_h, lm_bundling:P.road_bundle_shippers, _policySide:"direct",_regCtx:ctx, premium_delivery:0, // premium early delivery is a CST offer
       _directTrunkMin:P.road_main_distance_km/P.road_access_speed_kmh*60});
-    const key=JSON.stringify([v.name,ROUTE_PARAMS.map(n=>DP[n]),DP.road_bundle_shippers,DP._directTrunkMin,DP.road_main_distance_km,ctx,state.policy,state.enabled,state.cats,state.custOff,state.custKg,state.dropLever?P.drop_size_eup:0]);
+    const key=JSON.stringify([v.name,routeKey(DP),DP.road_bundle_shippers,DP._directTrunkMin,DP.road_main_distance_km,ctx,state.policy,state.enabled,state.cats,state.custOff,state.custKg,state.dropLever?P.drop_size_eup:0]);
     if(directCache.has(key))return directCache.get(key);
     const memory=memoryFor("direct|"+key);
     const out=window.CSTRouting.planLegal(DP,v,inp.customers,inp.cats,{hub:"edge",enabled:state.enabled,regs:{ctx,kreis:activeKreis(),dest:destOf,candidates:[],proxy:proxyCost(DP)},
@@ -554,6 +560,7 @@
       lmVehicle: effState.sc.lm_vehicle, onChange: () => { state.preset = null; renderPageBar(); schedule(); },
       select: (i) => { if (window.CSTCustDemand) window.CSTCustDemand.select(i, false); window.CSTMap.setCustomerView(state.custOff, i); } });
     if (window.CSTConsol) window.CSTConsol.render({ plan: out.plan, onChange: schedule });
+    if (window.CSTPremiumUI) window.CSTPremiumUI.render({ state, plan: out.plan, result: r, routed: state.mode === "routed", onChange: () => { state.preset = null; renderPageBar(); schedule(); } });
     if (window.CSTCustDemand) {
       const lv = D.vehicles[effState.sc.lm_vehicle];
       window.CSTCustDemand.render({ state, cats: state.cats, plan: out.plan, vehicle: lv, step: PEcur.capacity_rounding_step_eup || 0.5,

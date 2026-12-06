@@ -143,11 +143,43 @@
       // earliest departure from the hub, exactly as the router computes it (full load at the hub, legal start, work rules)
       let dep = baseStart + fullLoad;
       if (c.start !== null && c.start !== undefined && c.start > dep) dep = c.start;
-      if (work && !work.night) dep = Math.max(dep, 360 + fullLoad);
+      if (work && !work.night) dep = Math.max(dep, 360 + (P.hub_preload === 1 ? 0 : fullLoad));
       c.depart0 = dep;
+      c.key = v.name;
       cands.push(c);
     }
     if (!cands.length) return null;
+
+    // ---- premium early delivery (switch premium_delivery, ASSUMPTION): every vehicle type gets an EARLY twin that serves premium
+    // customers in [premium start, premium deadline] on a night-work tour. The twin is just another option per delivery, so the
+    // same estimate / route / learn loop decides which premium customers are worth serving early: the receiver pays the surcharge
+    // per pallet (counted against the cost), the driver's night hours cost the night supplement.
+    const prem = R.premiumCfg ? R.premiumCfg(P) : null;
+    const nBase = cands.length, twin = cands.map(() => -1);
+    const nightShare = work && work.temporary ? 0.25 : 0.10; // same night-work supplement as js/core/operating-policy.js
+    const nightRate = staff * wage * nightShare;
+    if (prem && stops.some((s) => s.premium)) {
+      for (let b = 0; b < nBase; b++) {
+        const c = cands[b], v = c.v;
+        const e = Object.assign({}, c, { early: true, base: b, key: v.name + " (early)", why: new Map(), legal: new Map(), rateEst: c.rate + nightRate });
+        let estart = -Infinity;
+        for (const p of prof) {
+          if (!p.s.premium) continue;
+          const x = c.legal.get(p.cust);
+          if (!x) { e.why.set(p.cust, c.why.get(p.cust) || "not legal for this vehicle"); continue; }
+          const ews = x.ews ?? (reg ? null : prem.start), ewe = x.ewe ?? (reg ? null : Math.min(x.we, prem.deadline));
+          if (ews === null || !(ewe > ews + EPS)) { e.why.set(p.cust, `no legal time for this vehicle before ${clock(prem.deadline * 60)}`); continue; }
+          e.legal.set(p.cust, Object.assign({}, x, { ws: ews, we: ewe, early: true }));
+          if (x.estart > estart) estart = x.estart;
+        }
+        if (!e.legal.size) continue;
+        const fullLoad = P.loading_fixed_min + c.cap * STEP * P.loading_per_eup_min;
+        e.depart0 = Math.max((v.hgv ? Math.max(prem.start, P.hgv_night_ban_end_h ?? 5) : prem.start) * 60 + (P.hub_preload === 1 ? 0 : fullLoad), estart);
+        twin[b] = cands.length;
+        cands.push(e);
+      }
+    }
+    const baseOf = (ci) => (cands[ci].early ? cands[ci].base : ci);
 
     // ---- street rule: living streets and service roads only for light vehicles (ASSUMPTION switch of the page)
     const narrow = new Set(), bayExempt = new Set();
@@ -178,6 +210,7 @@
 
     /** Why vehicle type c cannot serve delivery p (null = it can). */
     function block(c, p) {
+      if (c.early && !p.s.premium) return "early delivery only for premium customers";
       if (!c.legal.has(p.cust)) return c.why.get(p.cust) || "not legal for this vehicle";
       if (c.v.hgv && narrow.has(p.cust)) return "living street or service road: light vehicles only (street rule)";
       if (p.pallets > 0 && c.v.floor_eup < 1) return `needs ${p.pallets} euro-pallet${p.pallets > 1 ? "s" : ""}, which do not fit`;
@@ -232,9 +265,10 @@
       const nearMin = (1 - 1 / k) * localMin;
       const handleMin = p.unload + p.slot * P.loading_per_eup_min;
       const km = trips * loopKm / k + (1 - 1 / k) * localKm;
-      const raw = (stemMin + nearMin + handleMin) / 60 * c.rate + km * c.kmRate;
-      const chf = raw * c.L.calib;
-      return { ok: true, raw, chf, per: chf / Math.max(p.eup, EPS), k, stemMin, nearMin, handleMin, km, trips, arrive };
+      const raw = (stemMin + nearMin + handleMin) / 60 * (c.early ? c.rateEst : c.rate) + km * c.kmRate;
+      const rev = c.early ? prem.surcharge * p.eup : 0; // premium surcharge paid for an early delivery
+      const chf = raw * c.L.calib - rev;
+      return { ok: true, raw, chf, rev, per: chf / Math.max(p.eup, EPS), k, stemMin, nearMin, handleMin, km, trips, arrive };
     }
     let est = [];
     const estimateAll = () => { est = cands.map((c) => prof.map((p) => estimate(c, p))); };
@@ -249,13 +283,15 @@
     // tours): about 7x faster and it ranks plans the same way. The final plan is routed in FULL.
     const cache = new Map();
     let routed = 0;
+    // list: [delivery index, option index] of one vehicle type (an early twin rides in the same fleet as its base type, so a driver
+    // can start with premium stops at night and go on with the day tours)
     function routeGroup(ci, list, full) {
       const c = cands[ci];
-      const key = (full ? "F" : "Q") + ci + ":" + list.map((i) => prof[i].cust).sort((a, b) => a - b).join(",");
+      const key = (full ? "F" : "Q") + ci + ":" + list.map(([i, k]) => prof[i].cust + (cands[k].early ? "e" : "")).sort().join(",");
       if (cache.has(key)) return cache.get(key);
-      const st = list.map((i) => {
-        const p = prof[i];
-        return Object.assign({}, c.legal.get(p.cust), { slot: p.slot, svcFixed: P.stop_service_fixed_min, svcPerEup: p.svcPerEup });
+      const st = list.map(([i, k]) => {
+        const p = prof[i], o = cands[k];
+        return Object.assign({}, o.legal.get(p.cust), { slot: p.slot, svcFixed: P.stop_service_fixed_min, svcPerEup: p.svcPerEup, early: !!o.early });
       });
       const mode = Object.assign({}, reg ? reg.mode : mix.mode, full ? {} : { consolidate: false });
       const f = reg
@@ -267,18 +303,23 @@
     }
     function evaluate(assign, full) {
       const groups = cands.map(() => []);
-      assign.forEach((ci, i) => { if (ci >= 0) groups[ci].push(i); });
+      assign.forEach((ci, i) => { if (ci >= 0) groups[baseOf(ci)].push([i, ci]); });
       const parts = [];
-      let cost = 0, pallets = 0, unserved = 0, tours = 0, km = 0;
-      groups.forEach((list, ci) => {
-        if (!list.length) return;
-        const c = cands[ci], f = routeGroup(ci, list, full);
-        const pc = f.tours.reduce((s, t) => s + t.km * c.kmRate, 0) + f.shifts.reduce((s, sh) => s + Math.max(sh.end - sh.start, minShift) / 60 * c.rate, 0);
-        cost += pc; pallets += f.totals.pallets; unserved += f.totals.unserved_eup; tours += f.totals.tours; km += f.totals.km;
-        parts.push({ ci, c, fleet: f, cost: pc, list });
+      let cost = 0, rev = 0, pallets = 0, unserved = 0, tours = 0, km = 0, premEup = 0;
+      groups.forEach((pairs, ci) => {
+        if (!pairs.length) return;
+        const c = cands[ci], f = routeGroup(ci, pairs, full);
+        let pc = f.tours.reduce((s, t) => s + t.km * c.kmRate, 0) + f.shifts.reduce((s, sh) => s + Math.max(sh.end - sh.start, minShift) / 60 * c.rate, 0);
+        // premium on: night supplement on the drivers' hours before 06:00, surcharge for every pallet delivered early
+        if (prem) pc += f.shifts.reduce((s, sh) => s + window.CSTModel.nightOverlapH(sh.start / 60, Math.max(sh.end - sh.start, minShift) / 60, 23, 6), 0) * nightRate;
+        const pr = prem ? prem.surcharge * (f.totals.premium_eup || 0) : 0;
+        cost += pc; rev += pr; premEup += f.totals.premium_eup || 0;
+        pallets += f.totals.pallets; unserved += f.totals.unserved_eup; tours += f.totals.tours; km += f.totals.km;
+        parts.push({ ci, c, fleet: f, cost: pc, rev: pr, list: pairs.map(([i]) => i) });
       });
       assign.forEach((ci, i) => { if (ci < 0) unserved += prof[i].eup; });
-      return { assign: assign.slice(), parts, cost, pallets, unserved, tours, km, per: pallets > 0 ? cost / pallets : Infinity };
+      // per = what one pallet costs the CST last mile after the premium surcharge (equal to the tour cost when premium is off)
+      return { assign: assign.slice(), parts, cost, rev, premEup, pallets, unserved, tours, km, per: pallets > 0 ? (cost - rev) / pallets : Infinity };
     }
     const better = (a, b) => !b || a.unserved < b.unserved - 1e-6 || (Math.abs(a.unserved - b.unserved) <= 1e-6 && a.per < b.per - 1e-9);
 
@@ -296,8 +337,9 @@
             const min = t.legMin[k] + t.svc[k] + over;
             const chf = min / 60 * c.rate + t.km / n * c.kmRate;
             let o = m.get(pi);
-            if (!o) { o = { chf: 0, eup: 0, min: 0, arr: t.arr[k], depart: t.depart, tour: ti, ci: part.ci, stopsInTour: n, trips: 0 }; m.set(pi, o); mine.push(o); }
+            if (!o) { o = { chf: 0, rev: 0, eup: 0, min: 0, arr: t.arr[k], depart: t.depart, tour: ti, ci: ev.assign[pi], stopsInTour: n, trips: 0, early: false }; m.set(pi, o); mine.push(o); }
             o.chf += chf; o.eup += nd.eup; o.min += min;
+            if (prem && nd.early && t.arr[k] <= prem.deadline * 60 + 1e-6) { o.rev += prem.surcharge * nd.eup; o.early = true; }
             o.trips += 1; // a big drop the router split over several vehicle loads appears once per load
           });
         });
@@ -318,11 +360,14 @@
           const nb = c.near.get(f.nodes[t.seq[k]].cust);
           if (nb && isFinite(nb.min) && nb.min > 0.05) { legSum += t.legMin[k]; nearSum += nb.min; }
         }
-        c.L.stops += lr * (f.totals.stops / f.totals.tours - c.L.stops);
-        if (nearSum > 0) c.L.detour += lr * (Math.min(5, Math.max(1, legSum / nearSum)) - c.L.detour);
-        // calibration: the whole real cost of this type against the sum of the raw estimates of its deliveries
-        const rawSum = part.list.reduce((s, i) => s + (est[part.ci][i].ok ? est[part.ci][i].raw : 0), 0);
-        if (rawSum > 0) c.L.calib += lr * (Math.min(5, Math.max(0.3, part.cost / rawSum)) - c.L.calib);
+        // a vehicle type and its early twin share one fleet, so they learn the same numbers
+        for (const L of [c.L].concat(twin[part.ci] >= 0 ? [cands[twin[part.ci]].L] : [])) {
+          L.stops += lr * (f.totals.stops / f.totals.tours - L.stops);
+          if (nearSum > 0) L.detour += lr * (Math.min(5, Math.max(1, legSum / nearSum)) - L.detour);
+          // calibration: the whole real cost of this type against the sum of the raw estimates of its deliveries
+          const rawSum = part.list.reduce((s, i) => { const e = est[ev.assign[i]][i]; return s + (e.ok ? e.raw : 0); }, 0);
+          if (rawSum > 0) L.calib += lr * (Math.min(5, Math.max(0.3, part.cost / rawSum)) - L.calib);
+        }
       }
     }
     /** Deliveries that are clearly cheaper on another vehicle type than they really cost now; biggest saving first. */
@@ -332,7 +377,7 @@
         const cur = ev.assign[i];
         if (cur < 0) return;
         const o = obs.get(i);
-        const curPer = o && o.eup >= p.eup - 1e-6 ? o.chf / p.eup : Infinity; // not (fully) served: any feasible type is better
+        const curPer = o && o.eup >= p.eup - 1e-6 ? (o.chf - o.rev) / p.eup : Infinity; // not (fully) served: any feasible type is better
         const to = cheapest(i, cur);
         if (to < 0) return;
         const per = est[to][i].per;
@@ -361,13 +406,16 @@
     // a re-check of the same day (the legal audit closed some streets): start from the previous plan instead of learning again
     const warm = mix.warm && typeof mix.warm === "object" ? mix.warm : null;
     let baseline = null;
-    const a0 = mainIdx >= 0 ? prof.map((p, i) => (est[mainIdx][i].ok ? mainIdx : cheapest(i, -1))) : null;
+    // a vehicle type as the backbone: its early twin for the premium customers it can reach early, itself wherever it may go,
+    // the cheapest option elsewhere (premium on, without the optimiser every premium customer is served early when possible)
+    const backbone = (ci) => prof.map((p, i) => (twin[ci] >= 0 && est[twin[ci]][i].ok ? twin[ci] : est[ci][i].ok ? ci : cheapest(i, -1)));
+    const a0 = mainIdx >= 0 ? backbone(mainIdx) : null;
     if (a0 && !warm) { // on a re-check today's rule is only routed once, in full, at the end
       baseline = evaluate(a0); tried.add(a0.join(","));
       record(`Today's rule: ${shortName(mix.main.name)} wherever it may go, the cheapest legal type elsewhere`, baseline, 0);
     }
     if (warm) {
-      const idx = new Map(cands.map((c, ci) => [c.v.name, ci]));
+      const idx = new Map(cands.map((c, ci) => [c.key, ci]));
       const aw = prof.map((p, i) => { const ci = idx.get(warm[p.cust]); return ci !== undefined && est[ci][i].ok ? ci : cheapest(i, -1); });
       if (!tried.has(aw.join(","))) { tried.add(aw.join(",")); record("Plan of the previous legal check, on the streets that are still open", evaluate(aw), 0); }
     } else {
@@ -375,12 +423,17 @@
       // then every delivery to its cheapest type by the estimate. A truck only pays with enough deliveries, which single
       // moves cannot build up, so the loop starts from the best of these.
       cands.forEach((c, ci) => {
-        if (ci === mainIdx) return;
-        const a = prof.map((p, i) => (est[ci][i].ok ? ci : cheapest(i, -1)));
-        if (a.filter((x) => x === ci).length < 0.25 * prof.length || tried.has(a.join(","))) return;
+        if (ci === mainIdx || c.early) return;
+        const a = backbone(ci);
+        if (a.filter((x) => baseOf(x) === ci && x >= 0).length < 0.25 * prof.length || tried.has(a.join(","))) return;
         tried.add(a.join(","));
         record(`Start: ${shortName(c.v.name)} as the backbone wherever it may go`, evaluate(a), 0);
       });
+      if (prem && twin.some((t) => t >= 0)) { // premium on: also the plan that serves nobody early, so early delivery must pay for itself
+        const cheapestNormal = (i) => { let b = -1, bp = Infinity; for (let ci = 0; ci < nBase; ci++) { const e = est[ci][i]; if (e.ok && e.per < bp) { bp = e.per; b = ci; } } return b; };
+        const an = prof.map((p, i) => cheapestNormal(i));
+        if (!tried.has(an.join(","))) { tried.add(an.join(",")); record("Start: no early delivery, every delivery to its cheapest type", evaluate(an), 0); }
+      }
       const a1 = prof.map((p, i) => cheapest(i, -1));
       if (!tried.has(a1.join(","))) {
         tried.add(a1.join(","));
@@ -462,29 +515,36 @@
     const med = median([...perOf.values()]);
     const deliveries = prof.map((p, i) => {
       const ci = best.assign[i], c = ci >= 0 ? cands[ci] : null, o = obs.get(i), w = c ? c.legal.get(p.cust) : null;
-      const options = cands.map((c2, k) => ({ name: c2.v.name, ok: est[k][i].ok, per: est[k][i].ok ? est[k][i].per : null, why: est[k][i].why || null }));
+      const options = cands.map((c2, k) => ({ name: c2.key, ok: est[k][i].ok, per: est[k][i].ok ? est[k][i].per : null, why: est[k][i].why || null }));
       const served = !!o && o.eup >= p.eup - 1e-6;
       const per = o ? perOf.get(i) : null;
-      const okAlts = options.filter((x) => x.ok && (!c || x.name !== c.v.name)).sort((a, b) => a.per - b.per);
+      const okAlts = options.filter((x) => x.ok && (!c || x.name !== c.key)).sort((a, b) => a.per - b.per);
       let why;
       if (!c) why = "no vehicle type of the fleet can serve it";
       else if (!okAlts.length) why = `only ${shortName(c.v.name)} can serve it`;
       else {
         const e = est[ci][i];
-        if (e.ok && e.per <= okAlts[0].per) why = `cheapest: ${shortName(c.v.name)} ${e.per.toFixed(1)} vs ${shortName(okAlts[0].name)} ${okAlts[0].per.toFixed(1)} CHF/pallet (estimate)`;
+        if (e.ok && e.per <= okAlts[0].per) why = `cheapest: ${shortName(c.key)} ${e.per.toFixed(1)} vs ${shortName(okAlts[0].name)} ${okAlts[0].per.toFixed(1)} CHF/pallet (estimate${prem ? ", net of the premium surcharge" : ""})`;
         else if (e.ok && okAlts[0].per >= e.per * (1 - Q.opt_switch_margin)) why = `about as cheap as ${shortName(okAlts[0].name)}: ${e.per.toFixed(1)} vs ${okAlts[0].per.toFixed(1)} CHF/pallet (estimate, within the switch margin)`;
-        else why = `kept on ${shortName(c.v.name)}: the estimate now prefers ${shortName(okAlts[0].name)} (${okAlts[0].per.toFixed(1)} vs ${e.ok ? e.per.toFixed(1) : "–"} CHF/pallet), but the moves the loop tried did not lower the whole plan's cost`;
+        else why = `kept on ${shortName(c.key)}: the estimate now prefers ${shortName(okAlts[0].name)} (${okAlts[0].per.toFixed(1)} vs ${e.ok ? e.per.toFixed(1) : "–"} CHF/pallet), but the moves the loop tried did not lower the whole plan's cost`;
         if (p.slot >= c.cap * STEP * 0.5) why += `; big drop: ${p.slot.toFixed(1)} EUP floor space`;
       }
       return { cust: p.cust, name: p.s.name, cat: p.s.cat, eup: p.eup, pallets: p.pallets, rolls: p.rolls, slot: p.slot, kg: p.kg, unload: p.unload,
+        premium: !!p.s.premium, early: !!(c && c.early), earlyServed: !!(o && o.early), premiumRev: o ? o.rev : 0,
         window: [p.s.ws, p.s.we], legal: w ? [w.ws, w.we] : null, vehicle: c ? c.v.name : null, served, arrive: o ? o.arr : null, depart: o ? o.depart : null,
         stopsInTour: o ? o.stopsInTour : null, trips: o ? o.trips : 0, per, min: o ? o.min : null, costly: per !== null && isFinite(med) && per > Q.opt_costly_factor * med,
         options, why, notFor: options.filter((x) => !x.ok).map((x) => `${shortName(x.name)}: ${x.why}`) };
     });
     const vehicles = cands.map((c, ci) => {
-      const part = chosen.find((p) => p.ci === ci);
+      const mine = deliveries.filter((d) => d.vehicle === c.v.name && d.early === !!c.early);
+      // an early twin shares its base type's fleet: its row counts only its own deliveries
+      const part = c.early ? null : chosen.find((p) => p.ci === ci);
       const T = part ? part.fleet.totals : null;
-      const mine = deliveries.filter((d) => d.vehicle === c.v.name);
+      if (c.early) {
+        return { name: c.key, early: true, used: mine.length > 0, deliveries: mine.length, pallets: mine.reduce((s, d) => s + d.eup, 0), tours: null, shifts: null,
+          stopsPerTour: null, avgDrop: mine.length ? mine.reduce((s, d) => s + d.eup, 0) / mine.length : 0, perPallet: null, learned: Object.assign({}, c.L), start: c.L0,
+          capacity: c.cap * STEP, feasible: est[ci].filter((e) => e.ok).length, departFrom: c.depart0, rate: c.rateEst, kmRate: c.kmRate };
+      }
       return { name: c.v.name, used: !!part, deliveries: mine.length, pallets: T ? T.pallets : 0, tours: T ? T.tours : 0, shifts: T ? T.vehicles : 0,
         stopsPerTour: T && T.tours ? T.stops / T.tours : 0, avgDrop: mine.length ? mine.reduce((s, d) => s + d.eup, 0) / mine.length : 0,
         perPallet: part ? perPallet(part) : null, learned: Object.assign({}, c.L), start: c.L0, capacity: c.cap * STEP, feasible: est[ci].filter((e) => e.ok).length,
@@ -501,9 +561,11 @@
     const report = {
       params: Q, history, stopReason, deliveries, vehicles, median: med, routedGroups: routed,
       street: { on: !!mix.streetRule && !!ref, lightOnly: narrow.size, bay: bayExempt.size }, ms: Math.round(now()), warm: !!warm,
-      assignment: Object.fromEntries(prof.map((p, i) => [p.cust, best.assign[i] >= 0 ? cands[best.assign[i]].v.name : null])),
+      assignment: Object.fromEntries(prof.map((p, i) => [p.cust, best.assign[i] >= 0 ? cands[best.assign[i]].key : null])),
+      premium: prem ? { surcharge: prem.surcharge, start: prem.start, deadline: prem.deadline, customers: deliveries.filter((d) => d.premium).length,
+        early: deliveries.filter((d) => d.earlyServed).length, eupEarly: best.premEup, revenue: best.rev, nightRate } : null,
       baseline: baseline ? { per: baseline.per, cost: baseline.cost, pallets: baseline.pallets, unserved: baseline.unserved, tours: baseline.tours, km: baseline.km } : null,
-      best: { per: best.per, cost: best.cost, pallets: best.pallets, unserved: best.unserved, tours: best.tours, km: best.km },
+      best: { per: best.per, cost: best.cost, rev: best.rev, pallets: best.pallets, unserved: best.unserved, tours: best.tours, km: best.km },
     };
     return { fleet: { totals, tours, shifts, nodes, warnings, departEarliest: Math.min(...chosen.map((p) => p.fleet.departEarliest)), startH: chosen[0].fleet.startH },
       byVehicle, summary, warnings, report };
