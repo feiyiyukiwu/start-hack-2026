@@ -38,19 +38,19 @@
     const r = ctx.result;
     hero(ctx); kpis(ctx); breakdown(r); emissions(r); chainTime(ctx); sweeps(ctx); compareHub(ctx); compareBundle(ctx);
     ops(ctx); checks(ctx); warnings(ctx); wtp(ctx); pilot(ctx); inputs(ctx);
-    const note = ctx.state.mode === "routed"
-      ? `Last mile <b>routed on the map</b>: ${n0(ctx.plan && ctx.plan.ok ? ctx.plan.totals.customer_stops : 0)} customer stops, straight-line distance × ${ctx.state.P.routing_detour_factor} detour, priced with the CST rates. Direct truck and hub costs: team-sheet formulas.`
-      : "Last mile by the <b>team-sheet density formula</b> (stops, area, route constant), checked against the sheet in tests.html.";
-    $("mode-note").innerHTML = note;
+    const note = (r.policy ? "<b>Model estimates under stated assumptions.</b> See Regulations for legal checks. " : "") + (ctx.state.mode === "routed"
+      ? `Last mile <b>routed on the map</b>: ${n0(ctx.plan && ctx.plan.ok ? ctx.plan.totals.customer_stops : 0)} customer stops, OSM street routes where available, priced with the CST rates. Direct urban routes use the edge hub as an entry proxy when available; trunk and hub costs remain estimates.`
+      : "Last mile by the <b>team-sheet density formula</b> (stops, area, route constant), checked against the sheet in tests.html.");
+    $("mode-note").innerHTML = note + (r.policy?.coverageDiffers ? "<br><b>Different scheduled demand:</b> Direct "+n1(r.policy.roadDelivered)+" / "+n1(r.policy.demand)+" EUP; CST "+n1(r.policy.pal)+" / "+n1(r.policy.demand)+" EUP. Cost and annual saving estimates are not a like-for-like comparison." : "");
   }
 
   function hero(ctx) {
     const r = ctx.result;
     $("hero-kpis").innerHTML = [
-      ["road", "Direct truck", chf(r.road_cost), "CHF per pallet"],
-      ["cst", "CST chain", chf(r.cst_cost), `CHF per pallet · incl. M = ${chf(ctx.state.P.main_haul_price_chf_eup)}`],
-      ["", "Max main-haul price", chf(r.m_max), "CHF per pallet the funicular may charge"],
-      ["", "Annual saving", n0(r.annual_saving), `CHF per year · ${n0(r.total_eup_per_day)} pallets/day`],
+      ["road", "Direct truck", chf(r.road_cost), r.policy ? "CHF per pallet · "+n1(100*r.policy.roadDelivered/r.policy.demand)+"% scheduled" : "CHF per pallet"],
+      ["cst", "CST chain", chf(r.cst_cost), `CHF per pallet · incl. M = ${chf(ctx.state.P.main_haul_price_chf_eup)}${r.policy ? " · "+n1(100*r.policy.pal/r.policy.demand)+"% scheduled" : ""}`],
+      ["", "Max main-haul price", chf(r.m_max), "Estimated CHF per pallet the funicular may charge"],
+      ["", "Annual saving", n0(r.annual_saving), `Projected CHF/year at ${n0(r.total_eup_per_day)} pallets/day${r.policy?.coverageDiffers ? " · different coverage" : ""}`],
     ].map(([c, l, v, s]) => `<div class="hero-kpi ${c}"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`).join("");
   }
 
@@ -61,7 +61,7 @@
       ["road", "Direct truck", chf(r.road_cost), "CHF / pallet"],
       ["cst", "CST chain", chf(r.cst_cost), "CHF / pallet"],
       [r.saving >= 0 ? "good" : "bad", "Saving with CST", sign(r.saving), `${sign(r.saving_pct * 100, 1)} % · ${r.verdict}`],
-      [head >= 0 ? "good" : "bad", "M_max (break-even)", chf(r.m_max), `${sign(head)} vs. your M = ${chf(M)}`],
+      [head >= 0 ? "good" : "bad", "M_max (break-even)", chf(r.m_max), `${sign(head)+" vs. your M = "+chf(M)}`],
       ["", "Lead time", `${n0(r.road_lead_time_h * 60)} / ${n0(r.cst_lead_time_h * 60)}`, "min per pallet · truck / CST"],
       ["", "Last delivery", `${clock(r.road_last_drop_clock_h)} / ${clock(r.cst_last_drop_clock_h)}`, "truck / CST · deadline " + clock(ctx.state.P.offhours_deadline_h)],
     ].map(([c, l, v, s]) => `<div class="kpi ${c}"><div class="label">${l}</div><div class="kpi-value">${v}</div><div class="sub">${s}</div></div>`).join("");
@@ -89,7 +89,7 @@
     $("emissions").innerHTML = `
       <div class="bd-row"><span class="who" style="color:var(--amber)">Direct truck</span><div class="bd-bar">${bar(r.road_co2_breakdown)}</div><span class="tot">${kg(r.road_co2_kg)}</span></div>
       <div class="bd-row"><span class="who" style="color:var(--mint)">CST chain</span><div class="bd-bar">${bar(r.cst_co2_breakdown)}</div><span class="tot">${kg(r.cst_co2_kg)}</span></div>
-      <p class="fine">CST emits <b>${chf(Math.abs(r.co2_saving_pct) * 100, 0)} %</b> ${r.co2_saving_pct >= 0 ? "less" : "more"} per pallet · ${n0(r.annual_co2_saving_t)} t CO<sub>2</sub>-eq saved per year · vehicle-km per pallet: truck ${chf(r.road_km_per_pallet)}, last mile ${chf(r.lm_km_per_pallet)}.
+      <p class="fine">${r.policy && !r.policy.comparable ? "Emission estimates on different or unverified delivery plans; no verified annual saving." : `CST emits <b>${chf(Math.abs(r.co2_saving_pct) * 100, 0)} %</b> ${r.co2_saving_pct >= 0 ? "less" : "more"} per pallet · ${n0(r.annual_co2_saving_t)} t CO<sub>2</sub>-eq saved per year`} · vehicle-km per pallet: truck ${chf(r.road_km_per_pallet)}, last mile ${chf(r.lm_km_per_pallet)}.
       Diesel van and Zurich electricity factors: <b>CST</b> data pack (mobitool, ewz). Other vehicles (energy per km × factor + production) and funicular energy: <b>ASSUMPTION</b>, to replace with mobitool v3.1.</p>
       <div class="bd-legend">${leg("Direct truck", r.road_co2_breakdown)}${leg("CST chain", r.cst_co2_breakdown)}</div>`;
   }
@@ -161,7 +161,7 @@
     const rentRow = (loc) => `<div class="row">Rent<b>${loc === "City edge" ? P.rent_dist_hub_city_edge : P.rent_dist_hub_inner_city} CHF/m²·y</b></div>`;
     const a = c["Inner city"], b = c["City edge"];
     let note = "";
-    if (a && b && a.ok && b.ok) {
+    if (a && b && a.ok && b.ok && (!a.policy || a.policy.comparable) && (!b.policy || b.policy.comparable)) {
       const better = a.m_max >= b.m_max ? "inner-city" : "city-edge";
       note = `<div class="cmp-note">The <b>${better}</b> hub leaves ${chf(Math.abs(a.m_max - b.m_max))} CHF/pallet more room for the main haul. ` +
         (better === "inner-city" ? "Cheaper rent at the edge does not make up for the longer last-mile tours." : "Cheaper rent at the edge outweighs the longer last-mile tours.") + "</div>";
@@ -189,7 +189,7 @@
     const staffShifts = r.hub_staff_hours_per_day / P.max_shift_h;
     const rows = [
       ["Vehicle", esc(rv.name), esc(lv.name)],
-      ["Pallets per day", n0(r.total_eup_per_day), n0(r.total_eup_per_day)],
+      ["Scheduled pallets / demand", r.policy ? n1(r.policy.roadDelivered)+" / "+n1(r.policy.demand) : n0(r.total_eup_per_day), r.policy ? n1(r.policy.pal)+" / "+n1(r.policy.demand) : n0(r.total_eup_per_day)],
       ["Stops per day", n0(r.total_eup_per_day / d.drop_road), n0(r.stops_per_day_cst)],
       ["Pallets per stop", chf(d.drop_road), chf(routed ? T.pallets / T.stops : d.drop_cst)],
       ["Roll containers per stop (1 EUP = 2, CST)", chf(d.drop_road * 2, 1), chf((routed ? T.pallets / T.stops : d.drop_cst) * 2, 1)],
@@ -198,8 +198,8 @@
       ["Load factor", n0(r.road_utilisation * 100) + " %", n0(r.lm_utilisation * 100) + " %"],
       ["Start of tours", clock(d.road_start_h), clock(d.lm_start)],
       ["Last delivery", clock(r.road_last_drop_clock_h), clock(r.cst_last_drop_clock_h)],
-      ["Km per pallet", chf(d.km_road / d.eup_road), chf(r.lm_km_per_pallet)],
-      ["Driver hours per day", n1(r.road_tours_per_day * d.h_road), routed ? n1(T.driver_h) : n1(r.lm_tours_per_day * d.h_lm)],
+      ["Km per pallet", chf(r.road_km_per_pallet), chf(r.lm_km_per_pallet)],
+      ["Driver hours per day", r.policy ? n1(r.policy.roadHours) : n1(r.road_tours_per_day * d.h_road), r.policy ? n1(r.policy.cstHours) : routed ? n1(T.driver_h) : n1(r.lm_tours_per_day * d.h_lm)],
       ["Hub staff (handling)", "–", `${n0(r.hub_staff_hours_per_day)} h/day ≈ ${n0(Math.ceil(staffShifts))} shifts`],
     ];
     const windowsTxt = routed ? Object.entries(windowShares(plan)).map(([e, s]) => `${n0(s * 100)} % by ${clock(+e)}`).join(" · ") : "";
@@ -318,7 +318,7 @@
         <div class="pfig">Urban hub area<b>${n0(hubArea)} m²</b></div>
         <div class="pfig">Operating cost, CST chain<b>${n0(cstCost)} CHF</b></div>
         <div class="pfig">Same pallets by direct truck<b>${n0(roadCost)} CHF</b></div>
-        <div class="pfig">Difference over the pilot<b style="color:${roadCost >= cstCost ? "var(--mint)" : "var(--amber)"}">${sign(roadCost - cstCost, 0)} CHF</b></div></div>
+        <div class="pfig">Difference over the pilot<b style="color:${roadCost >= cstCost ? "var(--mint)" : "var(--amber)"}">${sign(roadCost - cstCost, 0)+" CHF (estimate)"}</b></div></div>
       <div><h4>Partners</h4><ul>${PI.partners.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
       <div><h4>KPIs</h4><ul>${PI.kpis.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>`;
   }
@@ -346,14 +346,18 @@
 
   function live(r, M) {
     if (!r || !r.ok) {
-      $("live-verdict").textContent = "Input error"; $("live-verdict").className = "verdict err";
+      for(const id of ["live-road","live-cst","live-mmax"]) $(id).textContent="–";
+      $("hero-kpis").innerHTML='<p class="fine">No priced current plan. See Regulations.</p>';
+      $("live-verdict").textContent = "No priced plan"; $("live-verdict").className = "verdict err";
       return;
     }
     $("live-road").textContent = chf(r.road_cost);
     $("live-cst").textContent = chf(r.cst_cost);
     $("live-mmax").textContent = chf(r.m_max);
     const v = $("live-verdict");
+    
     v.textContent = r.verdict === "CST cheaper" ? `CST cheaper by ${chf(r.saving)}` : r.verdict === "Road cheaper" ? `Truck cheaper by ${chf(-r.saving)}` : "Equal";
+    if(r.policy) v.textContent += r.policy.coverageDiffers ? " (est. · different coverage)" : " (est.)";
     v.className = "verdict " + (r.saving > 0.005 ? "win" : r.saving < -0.005 ? "lose" : "");
   }
 
