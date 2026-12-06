@@ -33,15 +33,17 @@
     const counts = { total: reg.info.size, ok: 0, cond: 0, ver: 0, alt: 0, bad: 0 };
     reg.info.forEach((rec) => { if (rec.status === S.OK && rec.usable) counts.ok++; else if (rec.status === S.COND && rec.usable) counts.cond++; else if (rec.status === S.VER) counts.ver++; });
     // stops the chosen vehicle could not serve: moved to a legal alternative, or infeasible
-    counts.alt = (plan.altFleets || []).reduce((s, a) => s + a.stops.length, 0);
-    counts.bad = (reg.unassigned || []).length;
+    const actual = window.CSTPolicy.servedIds(plan);
+    counts.alt = [...actual].filter(([i,v])=>v!==plan.vehicle.name).length;
+    counts.bad = Math.max(0, counts.total-actual.size);
     // reg.info holds the statuses of the chosen vehicle; excluded ones are counted in alt / bad, not as ok / ver
-    counts.ver = reg.flagged.length;
-    counts.ok = reg.stops.filter((s) => s.reg.status === S.OK).length;
-    counts.cond = reg.stops.filter((s) => s.reg.status === S.COND).length;
+    counts.ver = reg.flagged.filter(x=>actual.has(x.cust)).length;
+    counts.ok = reg.stops.filter((s) => actual.get(s.cust)===plan.vehicle.name && s.reg.status === S.OK).length;
+    counts.cond = reg.stops.filter((s) => actual.get(s.cust)===plan.vehicle.name && s.reg.status === S.COND).length;
     const parts = [];
     let st = S.OK;
-    if (counts.bad) { st = R.worse(st, S.INF); parts.push(`${counts.bad} deliveries cannot be served legally by any available vehicle`); }
+    if (window.CSTPolicy.delivered(plan)<plan.totals.volume_eup-1e-5) { st=R.worse(st,S.INF); parts.push("Some pallet demand remains unserved; no complete cost comparison."); }
+    if (counts.bad) { st = R.worse(st, S.INF); parts.push(`${counts.bad} deliveries not scheduled by available vehicles (check access, timing or missing geometry)`); }
     if (plan.audit && plan.audit.violations.length) { st = R.worse(st, S.INF); parts.push(`${plan.audit.violations.length} street passages still violate a rule at their arrival time`); }
     if (counts.ver) { st = R.worse(st, S.VER); parts.push(`${counts.ver} deliveries need verification (regulation data incomplete)`); }
     if (plan.audit && plan.audit.verify.length) { st = R.worse(st, S.VER); parts.push(`${plan.audit.verify.length} street passages cannot be shown to be open`); }
@@ -54,7 +56,7 @@
     const R = RG(), S = R.STATUS, P = c.P, st = c.state;
     const rows = [];
     const roadV = c.state.sc.road_vehicle, lmV = c.effState.sc.lm_vehicle;
-    const rct = c.regCtx();
+    const rct = c.regCtx("direct");
     const eRoad = R.earliestStart(c.vehicles[roadV], rct, [], P.road_tour_start_h * 60);
     rows.push({ leg: `Feeder to the consolidation hub (${roadV})`, status: S.VER,
       text: `National rules are checked: ${eRoad.none ? "no legal driving time on this day (night / Sunday ban for vehicles > 3.5 t)" : "legal from " + clock(eRoad.minute)}. The hub's own street, its weight / height limits and access times are not in the workbook (workbook scenario 1: "Consolidation-hub location and its local access rules" missing), so this leg stays to be verified.` });
@@ -64,7 +66,7 @@
     const near = window.CSTRoads && window.CSTRoads.available() ? window.CSTRoads.nearest(hub[0], hub[1]) : null;
     const hubDest = { lat: hub[0], lon: hub[1], kreis: null, edges: near && near.d <= R.DELIVERY_DIST_M ? [near.e] : [] };
     const aHub = R.assess(c.vehicles[roadV], hubDest, rct, Math.max(P.road_tour_start_h * 60, eRoad.minute));
-    rows.push({ leg: `Road truck to the ${hubName.toLowerCase()} hub (${roadV}, direct-truck baseline and hub supply)`, status: aHub.status, text: aHub.reasons.length ? R.explain(aHub) : "No recorded rule excludes this vehicle at the hub street." });
+    rows.push({ leg: `Road truck to the ${hubName.toLowerCase()} hub (${roadV}, hub supply check)`, status: aHub.status, text: aHub.reasons.length ? R.explain(aHub) : "No recorded rule excludes this vehicle at the hub street." });
     return rows;
   }
 
@@ -91,9 +93,7 @@
     const plan = c.plan;
     let served = null;
     if (plan && plan.ok && plan.regulatory) {
-      const info = plan.regulatory.info.get(i);
-      if (info && !plan.regulatory.excluded.some((e) => e.cust === i)) served = plan.vehicle.name;
-      (plan.altFleets || []).forEach((a) => { if (a.stops.some((s) => s.cust === i)) served = a.vehicle.name; });
+      served = window.CSTPolicy.servedIds(plan).get(i);
     }
     const rows = c.lmCandidates.map((v) => {
       const w = R.legalWindow(v, dest, rct, from, to);
@@ -143,11 +143,11 @@
     }
     if (!ui.vehicle || !c.vehicles[ui.vehicle]) ui.vehicle = c.effState.sc.lm_vehicle;
 
-    const permits = R.permits().filter((p) => !NOT_PERMIT.has(p.id) && (p.districts === "ALL" || p.districts.some((d) => c.state.reg && (window.CST_DATA.workbook.active_kreis || []).includes(d))));
+    
     const adj = c.adj.map((a) => `<li>${badge(a.status === S.INF ? S.INF : S.OK, a.status === S.INF ? "No legal time" : "Moved")} <b>${esc(a.label)}</b> (${esc(a.vehicle)}): ${a.legal === null
       ? "there is no legal driving time on this day without a permit."
       : `wanted ${clock(a.wanted)}, legal from <b>${clock(a.legal)}</b>.`}<br><small>${esc([...new Set(a.reasons)].slice(0, 3).join(" "))}</small></li>`).join("");
-    const bl = baseline(c);
+    const bl = c.directCheck || baseline(c);
     const ch = chain(c);
     const plan = c.plan;
     const flagged = plan && plan.ok && plan.regulatory ? plan.regulatory.flagged.slice(0, 25) : [];
@@ -164,9 +164,9 @@
     root.innerHTML = `
       <div class="card regtop">
         <div class="regstat">${badge(ps.status)} <span class="regsum">${c.plan && c.plan.ok ? "Plan for " + R.DAYNAMES[reg.day] + (reg.holiday ? " (public holiday)" : "") : esc(((c.plan && c.plan.errors) || ["no plan"]).join(" "))}</span></div>
-        <ul class="regparts">${ps.parts.map((p) => `<li>${esc(p)}</li>`).join("") || "<li>Every recorded rule that can be matched is satisfied.</li>"}</ul>
+        <ul class="regparts">${ps.parts.map((p) => `<li>${esc(p)}</li>`).join("") || "<li>No unresolved issue detected by this route screen; operator evidence remains required.</li>"}</ul>
         ${c.replaced ? `<div class="regnote">${badge(S.COND, "Vehicle replaced")} <b>${esc(c.replaced)}</b> may not legally serve any delivery in this plan, so <b>${esc(c.effState.sc.lm_vehicle)}</b> is used.</div>` : ""}
-        <p class="fine">Rules come from the regulation workbook (${esc(meta.research_date)}), kept with their source and verification status. Not legal advice; confirm with the authorities before operating. Legal conditions are hard constraints, never cost penalties. An unknown value is never read as "allowed".</p>
+        <p class="fine">Rules come from the regulation workbook (${esc(meta.research_date)}), kept with their source and verification status. Not legal advice; confirm with the authorities before operating. Legal conditions are hard constraints, never cost penalties. Unknown restrictions are not certified as allowed; scheduled previews may still need verification.</p>
       </div>
       <div class="grid-2">
         <div class="card">
@@ -174,15 +174,13 @@
           <div class="regctl"><label>Delivery day <select id="reg-day">${dayOpts}</select></label>
             <label><input type="checkbox" id="reg-hol" ${reg.holiday ? "checked" : ""}> public holiday</label></div>
           <div class="fine">Public-holiday dates are not in the workbook: set the flag yourself. Default day is a Tuesday (team ASSUMPTION).</div>
-          <div class="card-eyebrow" style="margin-top:12px">Permits recorded as valid</div>
-          ${permits.map((p) => `<label class="regperm"><input type="checkbox" data-permit="${esc(p.id)}" ${reg.permits.includes(p.id) ? "checked" : ""}> <b>${esc(p.id)}</b> ${esc(p.type)} <small>${esc(p.zone)}${(p.notes ? " · " + p.notes : "")}</small></label>`).join("")}
-          <div class="fine">A permit is only used when ticked here. Whether an external logistics operator can obtain it is unknown in the workbook (PM001, PM004, PM008).</div>
+          <div class="fine">Vehicle-specific permit declarations are in the Direct / CST cards above.</div>
         </div>
         <div class="card">
           <div class="card-eyebrow">Start times (legal minimum)</div>
-          ${adj ? `<ul class="regadj">${adj}</ul>` : `<div class="fine">The chosen start times are legal on this day.</div>`}
-          <div class="card-eyebrow" style="margin-top:12px">Direct-truck baseline (${esc(c.state.sc.road_vehicle)})</div>
-          <div class="fine">${bl.ok} deliveries legal in their window · ${bl.ver} need verification · ${bl.bad} not permitted.</div>
+          ${adj ? `<ul class="regadj">${adj}</ul>` : `<div class="fine">No federal start adjustment reported; check employment and route status above.</div>`}
+          <div class="card-eyebrow" style="margin-top:12px">Direct-truck address screen (${esc(c.state.sc.road_vehicle)})</div>
+          <div class="fine">${bl.ok} addresses with usable legal windows · ${bl.ver} need verification · ${bl.bad} not permitted.</div>
         </div>
       </div>
       <div class="card">
@@ -190,7 +188,7 @@
         <table class="regtab"><thead><tr><th>Leg</th><th>Status</th><th>Detail</th></tr></thead><tbody>
           ${ch.map((r) => `<tr><td>${esc(r.leg)}</td><td>${r.status ? badge(r.status) : '<span class="regb na">Not a road leg</span>'}</td><td class="why">${esc(r.text)}</td></tr>`).join("")}
           <tr><td>Urban hub → customers (${esc(c.effState.sc.lm_vehicle)}${(plan && plan.altFleets && plan.altFleets.length) ? " + alternatives" : ""})</td><td>${badge(ps.status)}</td>
-            <td class="why">${plan && plan.ok ? `${ps.counts.ok} of ${ps.counts.total} deliveries compliant · ${ps.counts.cond} under a permit · ${ps.counts.ver} to verify · ${ps.counts.alt} by a legal alternative vehicle${plan.altFleets && plan.altFleets.length ? " (" + esc(plan.altFleets.map((a) => a.vehicle.name + " ×" + a.stops.length).join(", ")) + ")" : ""} · ${ps.counts.bad} infeasible` : "no plan"}</td></tr>
+            <td class="why">${plan && plan.ok ? `${ps.counts.ok} of ${ps.counts.total} deliveries compliant · ${ps.counts.cond} under a permit · ${ps.counts.ver} to verify · ${ps.counts.alt} by a legal alternative vehicle${plan.altFleets && plan.altFleets.length ? " (" + esc(plan.altFleets.map((a) => a.vehicle.name + " ×" + new Set(a.fleet.tours.flatMap(t=>t.seq.map(i=>a.fleet.nodes[i].cust))).size).join(", ")) + ")" : ""} · ${ps.counts.bad} infeasible` : "no plan"}</td></tr>
         </tbody></table>
         ${au ? `<p class="fine">Route audit: ${au.checked} street passages with a recorded rule checked at their arrival time; ${plan.passes} planning pass${plan.passes === 1 ? "" : "es"}. Rules the chosen routes avoid: ${plan.regulatory && plan.regulatory.audit ? "closed arcs re-routed" : ""}.</p>` : ""}
       </div>
@@ -206,10 +204,10 @@
       ${excl.length || flagged.length ? `<div class="card"><div class="card-eyebrow">Deliveries the plan could not treat as compliant</div>
         <table class="regtab"><thead><tr><th>Delivery</th><th>Status</th><th>Handled as</th><th>Why</th></tr></thead><tbody>
         ${excl.slice(0, 25).map((e) => {
-          const alt = (plan.altFleets || []).find((a) => a.stops.some((s) => s.cust === e.cust));
-          return `<tr><td>${esc(e.name)}</td><td>${badge(e.status)}</td><td>${alt ? "served by " + esc(alt.vehicle.name) : '<b>infeasible</b>'}</td><td class="why">${esc((e.reasons || []).filter((r) => r.status === e.status).slice(0, 2).map((r) => r.why).join(" "))}${e.next ? ` <small>next legal window: ${esc(fmtWin(e.next))}</small>` : ""}</td></tr>`;
+          const alt = window.CSTPolicy.servedIds(plan).get(e.cust);
+          return `<tr><td>${esc(e.name)}</td><td>${badge(e.status)}</td><td>${alt ? "scheduled by " + esc(alt) : '<b>not scheduled</b>'}</td><td class="why">${esc((e.reasons || []).filter((r) => r.status === e.status).slice(0, 2).map((r) => r.why).join(" "))}${e.next ? ` <small>next legal window: ${esc(fmtWin(e.next))}</small>` : ""}</td></tr>`;
         }).join("")}
-        ${flagged.map((f) => `<tr><td>${esc(f.name)}</td><td>${badge(f.status)}</td><td>scheduled, flagged for review</td><td class="why">${esc((f.reasons || []).filter((r) => r.status === f.status).slice(0, 2).map((r) => r.why).join(" "))}</td></tr>`).join("")}
+        ${flagged.map((f) => `<tr><td>${esc(f.name)}</td><td>${badge(f.status)}</td><td>needs verification (not certified)</td><td class="why">${esc((f.reasons || []).filter((r) => r.status === f.status).slice(0, 2).map((r) => r.why).join(" "))}</td></tr>`).join("")}
         </tbody></table>${excl.length > 25 ? `<p class="fine">${excl.length - 25} more not listed.</p>` : ""}</div>` : ""}
       <div class="card">
         <div class="card-eyebrow">Regulations not yet tied to a street (kept, flagged for matching)</div>

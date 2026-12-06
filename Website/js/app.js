@@ -27,7 +27,7 @@
     P: Object.assign({}, BASE), sc: Object.assign({}, BASE_SC), mode: "routed", preset: "base", hubSel: defaultHubSel(), dropLever: false, mix: defaultMix(), custOff: {}, custKg: {},
     enabled: Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), cats: deepCats(),
     // regulation layer: planning day (0 = Monday), public holiday flag and the permits recorded as valid (workbook permit IDs)
-    reg: { enabled: true, day: 1, holiday: false, permits: [], pick: null },
+    reg: { enabled: true, day: 1, holiday: false, permits: [], pick: null }, policy: window.CSTPolicy.defaults(),
   };
   const wtp = JSON.parse(JSON.stringify(CONTENT.WTP));
   wtp.offered = wtp.services.map(() => true);
@@ -36,7 +36,7 @@
   // ---------------------------------------------------------------- regulation layer
   const RG = () => (window.CSTRegs && window.CSTRegs.ready() ? window.CSTRegs : null);
   const regOn = () => !!(RG() && state.reg.enabled);
-  const regCtx = () => ({ day: state.reg.day, holiday: state.reg.holiday, permits: state.reg.permits.slice() });
+  const regCtx = (side = "cst", future) => window.CSTPolicy.ctxFor(state.reg,state.policy,side,future);
   const activeKreis = () => (WB && WB.active_kreis) || [4, 5];
   const destCache = new Map();
   /** Delivery address as the engine needs it: district, nearest street piece of the network (within a few tens of metres). */
@@ -62,7 +62,7 @@
 
   function snapshot() {
     return clone({ P: state.P, sc: state.sc, mode: state.mode, preset: state.preset, hubSel: state.hubSel, dropLever: state.dropLever, mix: state.mix, enabled: state.enabled, custOff: state.custOff, custKg: state.custKg,
-      cats: state.cats, wtp: { offered: wtp.offered, payers: wtp.payers, streams: wtp.streams }, notes: extraNotes });
+      cats: state.cats, reg: state.reg, policy: state.policy, wtp: { offered: wtp.offered, payers: wtp.payers, streams: wtp.streams }, notes: extraNotes });
   }
   function syncChips() {
     document.querySelectorAll("#cat-chips .chip").forEach((ch) => {
@@ -93,6 +93,9 @@
     state.enabled = Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), clone(s.enabled || {}));
     state.cats = Object.assign(deepCats(), clone(s.cats || {}));
     state.custOff = clone(s.custOff || {}); state.custKg = clone(s.custKg || {});
+    state.reg = Object.assign({enabled:true, day:1, holiday:false, permits:[], pick:null}, clone(s.reg || {}));
+    state.policy = Object.assign(window.CSTPolicy.defaults(), clone(s.policy || {}));
+    for(const side of ["direct","cst"]) state.policy[side]=window.CSTPolicy.settings(state.policy,side);
     wtp.offered = clone(s.wtp.offered); wtp.payers = clone(s.wtp.payers); wtp.streams = clone(s.wtp.streams);
     extraNotes = clone(s.notes || []);
     lastGood = null;
@@ -123,7 +126,7 @@
       preset: o.preset === undefined ? null : o.preset, hubSel: Object.assign(defaultHubSel(), o.hubSel || {}), dropLever: o.dropLever === true,
       mix: Object.assign(defaultMix(), o.mix || {}),
       enabled: Object.assign(Object.fromEntries(Object.keys(D.categories).map((c) => [c, true])), o.enabled || {}),
-      cats: Object.assign(deepCats(), o.cats || {}), custOff: o.custOff || {}, custKg: o.custKg || {},
+      cats: Object.assign(deepCats(), o.cats || {}), custOff: o.custOff || {}, custKg: o.custKg || {}, reg:o.reg,policy:o.policy,
       wtp: o.wtp || { offered: w.services.map(() => true), payers: w.payers, streams: w.streams }, notes: o.notes || [],
     };
   }
@@ -133,7 +136,7 @@
     const diff = (a, b) => Object.fromEntries(Object.entries(a).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(b[k])));
     const w = clone(CONTENT.WTP), wtp0 = { offered: w.services.map(() => true), payers: w.payers, streams: w.streams };
     const out = pages.slice(1).filter((p) => p.snap).map((p) => {
-      const s = p.snap, o = { name: p.name, P: diff(s.P, BASE), sc: s.sc, mode: s.mode, preset: s.preset, hubSel: s.hubSel, dropLever: s.dropLever, mix: s.mix, enabled: s.enabled, notes: s.notes };
+      const s = p.snap, o = { name: p.name, P: diff(s.P, BASE), sc: s.sc, mode: s.mode, preset: s.preset, hubSel: s.hubSel, dropLever: s.dropLever, mix: s.mix, enabled: s.enabled, reg:s.reg,policy:s.policy, notes: s.notes };
       if (s.custOff && Object.keys(s.custOff).length) o.custOff = s.custOff;
       if (s.custKg && Object.keys(s.custKg).length) o.custKg = s.custKg;
       const c = diff(s.cats, D.categories);
@@ -274,7 +277,7 @@
   // ---------------------------------------------------------------- street network
   /** Fastest-route matrix between both hubs and all customers on the OSM road graph (null = roads switched off). */
   function roadMatrix(P, vehicle, blocked) {
-    return window.CSTRouting.streetMatrix(P, vehicle, D.customers, regOn() ? regCtx() : null, blocked);
+    return window.CSTRouting.streetMatrix(P, vehicle, D.customers, regOn() ? (P._regCtx || regCtx()) : null, blocked);
   }
 
   // ---------------------------------------------------------------- routing with a small cache
@@ -283,11 +286,11 @@
   const lmCandidates = () => Object.values(D.vehicles).filter((v) => !v.name.startsWith("Semi"));
   const proxyCost = (P) => (v) => {
     const hourly = v.name === window.CSTModel.E_CARGO_BIKE ? (P.staff_cost_chf_h || 0) + (P.ebike_own_cost_chf_h || 0) : v.fixed_chf_h;
-    return (hourly + v.variable_chf_km * v.city_kmh) / Math.max(0.5, v.floor_eup);
+    return (hourly + (v.variable_chf_km + window.CSTPolicy.perKm(v,state.policy,P._future,P._policySide || "cst")) * v.city_kmh) / Math.max(0.5, v.floor_eup);
   };
   function regsOpts(P) {
     if (!regOn()) return null;
-    return { ctx: regCtx(), kreis: activeKreis(), dest: destOf, candidates: lmCandidates(), proxy: proxyCost(P) };
+    return { ctx: P._regCtx || regCtx(), kreis: activeKreis(), dest: destOf, candidates: lmCandidates(), proxy: proxyCost(P) };
   }
   /** Customers and categories the router sees. The pallets-per-stop lever scales every store's OWN workbook demand by one
    *  common factor so the average drop equals the lever value; stores keep different amounts (never one flat number). */
@@ -313,7 +316,7 @@
   function getPlan(P, lmVehicle, hubLocation, noMix) {
     const useMix = mixActive() && !noMix;
     const key = JSON.stringify([lmVehicle, hubLocation, ROUTE_PARAMS.map((n) => P[n]), state.enabled, state.cats, state.custOff, state.custKg, state.dropLever ? P.drop_size_eup : 0,
-      useMix ? [state.mix.vehicles, state.mix.streetRule] : 0, regOn() ? [regCtx()] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
+      useMix ? [state.mix.vehicles, state.mix.streetRule] : 0, regOn() ? [P._regCtx || regCtx(),state.policy,P._future] : 0, window.CSTConsol ? window.CSTConsol.weights() : 0]);
     if (planCache.has(key)) return planCache.get(key);
     const vehicle = D.vehicles[lmVehicle];
     const inp = planInputs(P);
@@ -325,7 +328,41 @@
     return plan;
   }
 
+  const directCache=new Map();
+  function getDirectPlan(P,sc) {
+    if (!regOn() || P.routing_use_roads!==1) return null;
+    const v=D.vehicles[sc.road_vehicle], inp=planInputs(P), ctx=regCtx("direct",P._future);
+    const DP=Object.assign({},P,{lm_start_h:P.road_tour_start_h, lm_bundling:P.road_bundle_shippers, _policySide:"direct",_regCtx:ctx,
+      _directTrunkMin:P.road_main_distance_km/P.road_access_speed_kmh*60});
+    const key=JSON.stringify([v.name,ROUTE_PARAMS.map(n=>DP[n]),DP.road_bundle_shippers,DP._directTrunkMin,DP.road_main_distance_km,ctx,state.policy,state.enabled,state.cats,state.custOff,state.custKg,state.dropLever?P.drop_size_eup:0]);
+    if(directCache.has(key))return directCache.get(key);
+    const out=window.CSTRouting.planLegal(DP,v,inp.customers,inp.cats,{hub:"edge",enabled:state.enabled,regs:{ctx,kreis:activeKreis(),dest:destOf,candidates:[],proxy:proxyCost(DP)},
+      roadsFor:(v,b)=>roadMatrix(DP,v,b),memory:blockedMemory,skipConsolidation:true});
+    directCache.set(key,out);if(directCache.size>12)directCache.delete(directCache.keys().next().value);
+    return out;
+  }
+  function directCheck(P, sc, future) {
+    const R = RG(), ctx = regCtx("direct",future), v = D.vehicles[sc.road_vehicle], n = {ok:0,bad:0,ver:0};
+    planInputs(P).customers.forEach((cu,i) => { // switched-off customers / empty baskets come back with an unknown category and are skipped
+      if (state.enabled[cu[2]]===false || !(state.cats[cu[2]]?.eup_per_day>0)) return;
+      if (!R) { n.ver++; return; }
+      const cat=state.cats[cu[2]], w=R.legalWindow(v,destOf(i),ctx,Math.max(P.road_tour_start_h,cat.window_start_h)*60,cat.window_end_h*60);
+      if (w.usable) n.ok++; else if (w.flagged) n.ver++; else n.bad++;
+    });
+    return n;
+  }
   function priced(P, sc, mode, noMix) {
+    const future=P._future;
+    P=Object.assign({},P, {_policy:state.policy,_regCtx:regCtx("cst",future),night_premium_share:0,night_start_h:23,night_end_h:6});
+    if (future) P.hgv_night_ban_end_h=future.nightEnd;
+    else P.hgv_night_ban_end_h=5;
+    const checked=directCheck(P,sc,future);
+    const finish=(r,plan)=>{
+      if(!r.ok)return r;
+      let direct=null;
+      if(mode==="routed") { try {direct=getDirectPlan(P,sc);} catch(e) {direct={ok:false,errors:[e.message]};} }
+      return window.CSTPolicy.apply(r,P,sc,plan,state.reg,state.policy,future,checked,direct);
+    };
     let plan = getPlanSafe(P, sc, noMix);
     let replaced = null;
     // the chosen last-mile vehicle may not legally serve any delivery: use the cheapest legal alternative instead (and say so)
@@ -336,9 +373,9 @@
       if (plan.ok) plan.replaced = replaced;
     }
     const out = { sc, replaced };
-    if (mode === "formula") return Object.assign(out, { result: window.CSTModel.evaluate(P, D.vehicles, sc, {}), plan });
+    if (mode === "formula") return Object.assign(out, { result: finish(window.CSTModel.evaluate(P, D.vehicles, sc, {}),plan), plan });
     if (!plan.ok) return Object.assign(out, { result: { ok: false, errors: plan.errors }, plan });
-    return Object.assign(out, { result: window.CSTRouting.priceRouted(P, D.vehicles, sc, {}, plan, AREA), plan });
+    return Object.assign(out, { result: finish(window.CSTRouting.priceRouted(P, D.vehicles, sc, {}, plan, AREA),plan), plan });
   }
   function getPlanSafe(P, sc, noMix) {
     try { return getPlan(P, sc.lm_vehicle, sc.hub_location, noMix); } catch (e) { return { ok: false, errors: ["routing error: " + e.message] }; }
@@ -351,22 +388,25 @@
    * Start times of the road truck and the last-mile vehicle are pushed to the earliest legal minute (national night / Sunday ban,
    * local night-ban zones). The user's own value stays in the control; the legal one is what the model uses and is reported.
    */
-  function legalParams(P) {
+  function legalParams(P, future) {
     const adj = [], P2 = Object.assign({}, P);
     const R = RG();
     if (!R || !state.reg.enabled) return { P2, adj };
-    const ctx = regCtx();
+    const ctx = regCtx("direct",future);
+    P2.hgv_night_ban_end_h = future ? future.nightEnd : 5;
     // last mile: the legal minute is the DEPARTURE from the hub, so the shift (loading) starts earlier by the fixed loading time
     const one = (label, param, vehicleName) => {
       const v = D.vehicles[vehicleName];
       if (!v) return;
       const want = P[param] * 60;
-      const e = R.earliestStart(v, ctx, activeKreis(), want);
+      const e = R.earliestStart(v, param === "lm_start_h" ? regCtx("cst",future) : ctx, param === "lm_start_h" ? activeKreis() : [], want);
       if (e.none) adj.push({ label, param, vehicle: vehicleName, status: R.STATUS.INF, wanted: want, legal: null, reasons: e.reasons.map((x) => x.why), cites: e.reasons.map((x) => x.cite) });
-      else if (e.adjusted) { P2[param] = param === "lm_start_h" ? Math.max(0, e.minute - (P.loading_fixed_min || 0)) / 60 : e.minute / 60; adj.push({ label, param, vehicle: vehicleName, status: R.STATUS.OK, wanted: want, legal: e.minute, reasons: e.reasons.map((x) => x.why), cites: e.reasons.map((x) => x.cite) }); }
+      else if (e.adjusted) { if (param !== "lm_start_h") P2[param] = e.minute / 60; adj.push({ label, param, vehicle: vehicleName, status: R.STATUS.OK, wanted: want, legal: e.minute, reasons: e.reasons.map((x) => x.why), cites: e.reasons.map((x) => x.cite) }); }
     };
     one("Last-mile start", "lm_start_h", state.sc.lm_vehicle);
     one("Road truck start", "road_tour_start_h", state.sc.road_vehicle);
+    if (!state.policy.direct.night) P2.road_tour_start_h=Math.max(6,P2.road_tour_start_h);
+    P2._future=future;
     return { P2, adj };
   }
 
@@ -410,7 +450,7 @@
       const on = PE().lm_bundling === 1;
       const alt = priced(Object.assign({}, PE(), { lm_bundling: on ? 0 : 1 }), state.sc, "routed").result;
       const a = on ? cur : alt, b = on ? alt : cur;
-      const diff = a.ok && b.ok ? a.cst_cost - b.cst_cost : NaN;
+      const diff = a.ok && b.ok && (!a.policy || a.policy.comparable) && (!b.policy || b.policy.comparable) ? a.cst_cost - b.cst_cost : NaN;
       return {
         aTitle: `Bundled: one CST fleet for ${N} shippers`, a, bTitle: `Unbundled: ${N} separate fleets`, b, aOn: on,
         note: isFinite(diff) ? `Bundling ${diff <= 0 ? "saves" : "costs"} <b>${window.CSTResults.chf(Math.abs(diff))} CHF per pallet</b> in the CST chain: fewer, fuller tours to the same customers.` : "",
@@ -442,7 +482,9 @@
     try { out = priced(PEcur, state.sc, state.mode); } catch (e) { out = { result: { ok: false, errors: ["unexpected error: " + e.message] }, plan: null, sc: state.sc }; }
     const r = out.result;
     const effState = out.sc && out.sc !== state.sc ? Object.assign({}, state, { sc: out.sc }) : state;
-    if (window.CSTRegUI) window.CSTRegUI.render({ state, effState, plan: out.plan, result: r, adj: lp.adj, replaced: out.replaced, destOf, regCtx, lmCandidates: lmCandidates(), P: PEcur, onChange: schedule });
+    if (window.CSTPolicyUI) window.CSTPolicyUI.render({state, result:r, plan:out.plan, onChange:schedule,
+      run:future=>priced(legalParams(state.P,future).P2,state.sc,state.mode).result});
+    if (window.CSTRegUI) window.CSTRegUI.render({ state, effState, plan: out.plan, result: r, adj: lp.adj, replaced: out.replaced, destOf, regCtx, directCheck:directCheck(PEcur,state.sc), lmCandidates: lmCandidates(), P: PEcur, onChange: schedule });
     const errBox = document.getElementById("errors");
     window.CSTResults.live(r, state.P.main_haul_price_chf_eup);
     const busy = document.getElementById("road-busy");
@@ -460,13 +502,14 @@
     }
     tick();
     if (!r.ok) {
+      lastGood = null;
       errBox.hidden = false;
       errBox.innerHTML = "<b>These inputs cannot be calculated:</b> " + r.errors.map((e) => window.CSTControls.esc(e)).join(" · ") + (lastGood ? "<br>The results below still show the last valid calculation." : "");
-      document.getElementById("results").style.opacity = lastGood ? 0.55 : 1;
+      document.getElementById("results").style.opacity = 0.55; document.getElementById("results").querySelectorAll(".kpis,.card").forEach(e=>e.hidden=true);
       return;
     }
     errBox.hidden = true;
-    document.getElementById("results").style.opacity = 1;
+    document.getElementById("results").style.opacity = 1; document.getElementById("results").querySelectorAll(".kpis,.card").forEach(e=>e.hidden=false);
     lastGood = r;
     const ctx = {
       state: effState, result: r, plan: out.plan, sweeps: sweeps(), cmpHub: compareHub(), cmpBundle: compareBundle(r),
@@ -484,18 +527,23 @@
       card.innerHTML = `<h4>Routing</h4><div class="row">${window.CSTControls.esc((plan && plan.errors || ["not available"]).join("; "))}</div>`;
       return;
     }
-    const T = plan.totals;
+    const T = Object.assign({},plan.totals);
+    for (const a of plan.altFleets || []) {
+      const x=a.fleet.totals;
+      for(const k of ["pallets","stops","tours","vehicles","km","drive_h"]) T[k]+=x[k];
+      T.last_delivery_h=Math.max(T.last_delivery_h,x.last_delivery_h);
+    }
     const fmt = window.CSTResults.chf;
     card.innerHTML = `<h4>${state.mode === "routed" ? "Routed last mile" : "Map tours (illustration)"}</h4>
       <div class="row">Vehicle<b>${T.mix ? (T.mix.usedSingle ? window.CSTControls.esc(T.mix.usedSingle) + " (best alone)" : "Mixed: " + T.mix.rows.length + " types") : window.CSTControls.esc(lv)}</b></div>
-      <div class="row">Pallets / day<b>${fmt(T.pallets, 1)}</b></div>
+      <div class="row">Scheduled / demand EUP<b>${fmt(T.pallets, 1)} / ${fmt(T.volume_eup,1)}</b></div>
       <div class="row">Stops · tours<b>${Math.round(T.stops)} · ${Math.round(T.tours)}</b></div>
       <div class="row">Vehicles (shifts)<b>${Math.round(T.vehicles)}</b></div>
       <div class="row">Km per pallet<b>${fmt(T.km / T.pallets)}</b></div>
       <div class="row">Routing<b>${plan.road ? "OSM streets" : "Straight line × detour"}</b></div>
       <div class="row">Avg. driving speed<b>${T.drive_h > 0 ? fmt(T.km / T.drive_h, 1) : "–"} km/h</b></div>
       <div class="row">Last delivery<b>${window.CSTResults.clock(T.last_delivery_h)}</b></div>
-      ${r && r.ok ? `<div class="row">CST CHF / pallet<b style="color:var(--mint)">${fmt(r.cst_cost)}</b></div>` : ""}
+      ${r && r.ok ? `<div class="row">CST estimate CHF / pallet<b style="color:var(--mint)">${fmt(r.cst_cost)}</b></div>` : ""}
       ${plan.fleetCount > 1 ? `<div class="row" style="color:var(--amber)">Showing shipper 1 of ${plan.fleetCount} fleets</div>` : ""}
       <div class="legend">${Object.entries(window.CSTCharts.WINDOW_COLORS).map(([e, c]) => `<div><span class="swatch" style="background:${c}"></span>tour for window until ${String(e).padStart(2, "0")}:00</div>`).join("")}
         <div><span class="dot" style="background:#fff"></span>customer served by now</div></div>`;
@@ -689,6 +737,7 @@
       onMode: (m) => { state.mode = m; schedule(); },
       onPreset: applyPreset,
       onResetAll: () => {
+        state.policy = window.CSTPolicy.defaults(); state.reg = {enabled:true,day:1,holiday:false,permits:[],pick:null};
         state.cats = deepCats(); state.custOff = {}; state.custKg = {};
         Object.keys(state.enabled).forEach((c) => { state.enabled[c] = true; });
         document.querySelectorAll("#cat-chips .chip").forEach((ch) => { ch.classList.add("on"); ch.classList.remove("off"); });
