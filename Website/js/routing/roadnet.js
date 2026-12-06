@@ -206,10 +206,15 @@
   }
 
   /** Seconds to drive each arc at the speed limit (before urban_speed_factor). Infinity = not allowed. */
+  /** Cache key of a profile: everything profile() reads (cheap, so a cached matrix is found without building the arc arrays). */
+  function profileSig(g, P, vehicle, reg) {
+    const vmax = vehicle.max_kmh > 0 ? vehicle.max_kmh : 50;
+    return [vehicle.name, vmax, vehicle.hgv ? 1 : 0, classSpeeds(g, P).join(","), reg ? reg.sig : ""].join("|");
+  }
   function profile(g, P, vehicle, reg) {
     const sp = classSpeeds(g, P);
     const vmax = vehicle.max_kmh > 0 ? vehicle.max_kmh : 50;
-    const sig = [vehicle.name, vmax, vehicle.hgv ? 1 : 0, sp.join(","), reg ? reg.sig : ""].join("|");
+    const sig = profileSig(g, P, vehicle, reg);
     const bike = vmax <= 30;
     const t = new Float32Array(g.A).fill(Infinity);
     const td = new Float32Array(g.A).fill(Infinity); // same, but also through destination-only streets (first / last piece of a leg)
@@ -265,9 +270,9 @@
   function matrix(P, vehicle, pointLL, key, reg) {
     const g = build();
     if (!g) return null;
-    const prof = profile(g, P, vehicle, reg);
-    const ck = prof.sig + "#" + key;
+    const ck = profileSig(g, P, vehicle, reg) + "#" + key;
     if (cache.has(ck)) { const m = cache.get(ck); cache.delete(ck); cache.set(ck, m); return m; }
+    const prof = profile(g, P, vehicle, reg);
     const n = pointLL.length;
     const pts = pointLL.map((p) => {
       const s = snap(g, p[0], p[1], prof.usable);
