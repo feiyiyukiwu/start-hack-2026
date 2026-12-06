@@ -11,7 +11,7 @@
   };
   const catColor = (cat, cats) => CAT_COLORS[cat] || GROUP_COLORS[(cats[cat] || {}).group] || "#93a3bd";
 
-  let map, canvas, svgR, layers = {}, hubMarkers = {}, custMarkers = [], vehLayer, handlers = {};
+  let initialBounds = null, map, canvas, svgR, layers = {}, hubMarkers = {}, custMarkers = [], vehLayer, handlers = {};
   let current = { plan: null, deliveredAt: null, totalPallets: 0 };
 
   function hubIcon(cls, label) {
@@ -52,6 +52,7 @@
     const hubList = WB ? WB.hubs : [];
     let bounds = layers.district.getBounds().extend([P0.hub_edge_lat.value, P0.hub_edge_lon.value]);
     hubList.forEach((h) => { bounds = bounds.extend([h.lat, h.lon]); });
+    initialBounds = bounds;
     map.fitBounds(bounds, { paddingTopLeft: [30, 30], paddingBottomRight: [window.innerWidth > 860 ? 300 : 30, 90] });
 
     layers.tours = L.layerGroup().addTo(map);
@@ -116,18 +117,29 @@
   }
 
   // single customers: radius grows with the zoom so one point can be picked; off = hollow grey, selected = white ring
-  let custOffNow = {}, custSelNow = null, enabledNow = {};
+  let custOffNow = {}, custSelNow = null, enabledNow = {}, hideOffNow = false, shownSig = "";
   const baseRadius = () => (map && map.getZoom() >= 16 ? 8 : map && map.getZoom() >= 15 ? 6 : map && map.getZoom() >= 14 ? 4.5 : 3.2);
   function styleCustomers(enabled) {
     if (enabled) enabledNow = enabled;
     const D = window.CST_DATA;
     D.customers.forEach((c, i) => {
       const catOn = enabledNow[c[2]] !== false, off = !!custOffNow[i], sel = custSelNow === i;
+      // pages that keep only a few customers (Pilot) do not draw the switched-off ones at all
+      const hide = off && hideOffNow;
+      if (hide) { if (layers.customers.hasLayer(custMarkers[i])) layers.customers.removeLayer(custMarkers[i]); return; }
+      if (!layers.customers.hasLayer(custMarkers[i])) layers.customers.addLayer(custMarkers[i]);
       custMarkers[i].setStyle(off
         ? { radius: baseRadius(), color: sel ? "#ffffff" : "#8a97a8", fillColor: "#8a97a8", weight: sel ? 3 : 1, opacity: catOn ? 0.9 : 0.2, fillOpacity: 0.12 }
         : { radius: baseRadius(), color: sel ? "#ffffff" : catColor(c[2], D.categories), fillColor: catColor(c[2], D.categories), weight: sel ? 3 : 1, opacity: catOn ? 0.9 : 0.15, fillOpacity: catOn ? 0.85 : 0.08 });
       if (sel) custMarkers[i].bringToFront();
     });
+  }
+  /** Zoom to the customers that are drawn (hub included) when the set of shown customers changes. */
+  function fitShown(hub) {
+    const D = window.CST_DATA, pts = [];
+    D.customers.forEach((c, i) => { if (!(hideOffNow && custOffNow[i])) pts.push([c[0], c[1]]); });
+    if (hub) pts.push(hub);
+    if (pts.length && pts.length < D.customers.length) map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 40], paddingBottomRight: [window.innerWidth > 860 ? 300 : 40, 100], maxZoom: 16 });
   }
 
   function update(state) {
@@ -153,8 +165,10 @@
     layers.funicularLine.bindTooltip(`CST freight funicular · ${state.P.funicular_distance_km} km at ${state.P.funicular_speed_kmh} km/h (CST data; line drawn straight, symbolic)`, { sticky: true });
 
     // customers: switched-off categories and switched-off single customers fade out; the selected one gets a ring
-    custOffNow = state.custOff || {}; custSelNow = state.selectedCustomer === undefined ? null : state.selectedCustomer;
+    custOffNow = state.custOff || {}; custSelNow = state.selectedCustomer === undefined ? null : state.selectedCustomer; hideOffNow = state.hideOff === true;
     styleCustomers(state.enabled);
+    const sig = hideOffNow ? Object.keys(custOffNow).join(",") : "";
+    if (sig !== shownSig) { shownSig = sig; if (hideOffNow) fitShown(hubLL); else map.fitBounds(initialBounds, { paddingTopLeft: [30, 30], paddingBottomRight: [window.innerWidth > 860 ? 300 : 30, 90] }); }
 
     // tours of the first fleet, drawn along the streets
     layers.tours.clearLayers();
