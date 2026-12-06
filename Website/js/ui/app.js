@@ -23,7 +23,7 @@
   function defaultMix() {
     return { on: false, streetRule: true, vehicles: ["Delivery van 3.5 t, electric", "E-truck 7.5 t, electric", "Truck 18 t, electric"] };
   }
-  /** Route optimiser (js/optimizer.js): on by default; which vehicle types it may use. Its parameters are the opt_* rows of
+  /** Route optimiser (js/routing/optimizer.js): on by default; which vehicle types it may use. Its parameters are the opt_* rows of
    *  Website/data/assumptions.csv and live in state.P like every other input. */
   const OPT_PARAMS = Object.keys(D.params).filter((k) => k.startsWith("opt_"));
   function defaultOpt() {

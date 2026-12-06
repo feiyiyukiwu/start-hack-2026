@@ -1,5 +1,5 @@
 /* Regulation panel: planning day, permits, compliance of the plan, vehicle check per delivery address, time test.
- * Pure display + input; every decision comes from CSTRegs (js/regulations.js) and the planner (js/routing.js). */
+ * Pure display + input; every decision comes from CSTRegs (js/routing/regulations.js) and the planner (js/routing/routing.js). */
 (function () {
   "use strict";
   const RG = () => window.CSTRegs;

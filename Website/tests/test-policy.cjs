@@ -1,8 +1,8 @@
-/* Run from any directory with node Website/tools/test-policy.cjs. Uses committed datasets only. */
+/* Run from any directory with node Website/tests/test-policy.cjs. Uses committed datasets only. */
 const assert = require("node:assert/strict");
 const path = require("node:path");
 global.window = global;
-for (const f of ["data/params","data/geo","data/roads","data/workbook","data/regulations","model","regulations","operating-policy","roadnet","routing"])
+for (const f of ["data/params","data/geo","data/roads","data/workbook","data/regulations","core/model","routing/regulations","core/operating-policy","routing/roadnet","routing/routing"])
   require(path.resolve(__dirname,"../js",f+".js"));
 const D=CST_DATA, R=CSTRegs, C=CSTPolicy, policy=C.defaults(), reg={enabled:true,day:1,holiday:false};
 const truck=D.vehicles["Truck 18 t, diesel"], van=D.vehicles["Delivery van 3.5 t, electric"], electric=D.vehicles["Truck 18 t, electric"];

@@ -218,7 +218,7 @@
       const cls = g.ecls[e], name = g.classes[cls];
       if (bike && (name.startsWith("motorway") || name.startsWith("trunk"))) continue;
       if (vehicle.hgv && (g.eflags[e] & 2)) continue;
-      // regulation layer (js/regulations.js): limits the vehicle exceeds close the street for good; arcs found illegal at their
+      // regulation layer (js/routing/regulations.js): limits the vehicle exceeds close the street for good; arcs found illegal at their
       // arrival time in an earlier planning pass are closed too (reg.blocked)
       if (reg && reg.closed && reg.closed[e]) continue;
       let v = g.ems[e] > 0 ? g.ems[e] : sp[cls];

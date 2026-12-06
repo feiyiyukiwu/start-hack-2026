@@ -9,7 +9,7 @@
  *   3. per delivery window: angular sweep around the hub, fill a tour while capacity and every
  *      stop's window still hold; stop order by nearest neighbour + 2-opt
  *   4. chain tours into driver shifts (schedule_shifts, same rules as the prototype)
- * Distances and drive times: the fastest street route on the OSM road graph (js/roadnet.js: one-way streets, speed
+ * Distances and drive times: the fastest street route on the OSM road graph (js/routing/roadnet.js: one-way streets, speed
  * limits, vehicle top speed, urban_speed_factor). Fallback when roads are off or a pair is unreachable: straight
  * line x routing_detour_factor at the vehicle's city km/h (ASSUMPTIONs).
  */
@@ -547,7 +547,7 @@
     return String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
   }
 
-  // ---------------------------------------------------------------- regulation layer (js/regulations.js)
+  // ---------------------------------------------------------------- regulation layer (js/routing/regulations.js)
   /**
    * Hard legal filter on the stops of one vehicle.
    * regs: { ctx: {day, holiday, permits}, dest(cust) -> {kreis, edges, lat, lon}, kreis: [districts] }
@@ -811,7 +811,7 @@
 
     const nShip = P.shippers_bundled;
     const bundled = P.lm_bundling === 1 || nShip === 1;
-    // route optimiser (js/optimizer.js): decides vehicle type and load carriers per delivery over ALL deliveries, so it also
+    // route optimiser (js/routing/optimizer.js): decides vehicle type and load carriers per delivery over ALL deliveries, so it also
     // covers the deliveries the scenario vehicle may not serve (no separate alternative fleets then)
     const hubIdx = opts.hub === "edge" ? 1 : 0, urbanF = P.urban_speed_factor > 0 ? P.urban_speed_factor : 1;
     let optimised = null;
@@ -1081,5 +1081,5 @@
   }
 
   window.CSTRouting = { routeFleet, planDay, planLegal, streetMatrix, auditPlan, priceRouted, districtOverrides, districtAreaKm2, havKm, fmtClock,
-    _int: { routeFleet, applyRegulations, capacityUnits, noRoute, ADDITIVE } }; // building blocks for js/optimizer.js
+    _int: { routeFleet, applyRegulations, capacityUnits, noRoute, ADDITIVE } }; // building blocks for js/routing/optimizer.js
 })();

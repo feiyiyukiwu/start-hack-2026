@@ -1,6 +1,6 @@
 /* Route optimiser for the last mile.
  *
- * For every delivery it decides the load carrier and the vehicle type; the street router (js/routing.js routeFleet) then
+ * For every delivery it decides the load carrier and the vehicle type; the street router (js/routing/routing.js routeFleet) then
  * builds the tours, the stop order, the legal street at every minute and the driver shifts. The algorithm is a small
  * "learning loop" made of plain steps, so every decision can be explained on the page:
  *
