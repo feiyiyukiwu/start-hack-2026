@@ -119,3 +119,6 @@ $district = Get-Content -Raw -Encoding UTF8 (Join-Path $web 'data\public\distric
 $nc = @($params.Values | Where-Object { $_.origin -eq 'CST' }).Count
 $na = @($params.Values | Where-Object { $_.origin -eq 'ASSUMPTION' }).Count
 Write-Output ("params.js: {0} CST + {1} ASSUMPTION parameters, {2} vehicles; geo.js: {3} customers" -f $nc, $na, $seen.Count, $customers.Count)
+
+# customers and hubs from the compact sheet (data/sheet/*.csv) -> workbook.js
+& (Join-Path $PSScriptRoot 'build-sheet.ps1')

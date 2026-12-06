@@ -8,9 +8,10 @@ Website/data/workbook/ (our "database"; one row per record, every Kreis kept).
 
 Rules
 - ALL districts are stored, Kreis 1 included. Nothing is dropped or altered.
-- Which district the website shows is NOT decided here. See data/workbook/districts.csv
-  (status active/hidden) and tools/build_web_data.py. districts.csv is created on the first
-  import and never overwritten afterwards, so a re-import cannot re-hide or re-show a district.
+- Which district the website shows is NOT decided here. See data/sheet/districts.csv
+  (status active/hidden, hand-maintained), so a re-import cannot re-hide or re-show a district.
+- These tables are the full import. The website reads the compact sheet in data/sheet/, made
+  from them by tools/make-sheet.ps1 (then tools/build-sheet.ps1 writes js/data/workbook.js).
 - Hubs: the two best-ranked eligible candidates of each group (workbook 'Rank in group
   (eligible)' on sheet 'Hub Scoring & Sensitivity') are stored in hubs.csv. The workbook
   ranking is used as is; no alternative is chosen here.
@@ -30,12 +31,6 @@ OUT_DIR = Path(__file__).resolve().parent.parent / "data" / "workbook"
 DEFAULT_XLSX = Path.home() / "Documents" / "Hackthon 4-6 december " / "Hack_locations_Hub_optimization_cleaned.xlsx"
 SRC = "Hack_locations_Hub_optimization_cleaned.xlsx"
 
-DISTRICT_ROWS = [
-    {"kreis": 1, "name": "Kreis 1 (Altstadt)", "status": "hidden",
-     "note": "Stored in full, not shown on the website. Set status to active only when the team says so."},
-    {"kreis": 4, "name": "Kreis 4 (Aussersihl)", "status": "active", "note": "Shown on the website."},
-    {"kreis": 5, "name": "Kreis 5 (Industriequartier)", "status": "active", "note": "Shown on the website."},
-]
 # Postal codes of the three districts (Stadt Zürich); used only as a consistency check.
 POSTAL_KREIS = {"8001": 1, "8004": 4, "8005": 5}
 
@@ -358,12 +353,7 @@ def main():
     write_csv("customer_hub_distances.csv", cd, list(cd[0].keys()))
     write_csv("demand_peak_factors.csv", peak_rows, ["name", "value", "unit", "note"])
     write_csv("demand_seasonality.csv", seas, ["kind", "label", "supermarket_factor", "restaurant_factor"])
-    dpath = OUT_DIR / "districts.csv"
-    if dpath.exists():
-        print("  districts.csv exists: kept as is (activation status is never overwritten)")
-    else:
-        write_csv("districts.csv", DISTRICT_ROWS, ["kreis", "name", "status", "note"])
-    print("done. Next: python3 tools/build_web_data.py")
+    print("done. Next: powershell -ExecutionPolicy Bypass -File tools/make-sheet.ps1, then tools/build-sheet.ps1")
 
 
 if __name__ == "__main__":

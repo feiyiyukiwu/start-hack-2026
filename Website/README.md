@@ -20,7 +20,7 @@ Website/
   css/, js/                                        the app; runs fully in the browser
   js/data/*.js                                     GENERATED data the pages load (do not edit by hand)
   data/                                            source tables the generators read (our ASSUMPTION data,
-                                                   OSM customers, workbook tables, regulation database)
+                                                   OSM customers, customer and hub sheet, regulation database)
   tools/                                           generators (PowerShell + Python) and the local server helper
   tests/                                           Python test of the regulation importer
 ```
@@ -35,24 +35,36 @@ powershell -ExecutionPolicy Bypass -File Website/serve.ps1
 
 Then open http://localhost:8080. You can also open `Website/index.html` directly from disk.
 
-## Project workbook data and district visibility
+## Customer and hub sheet (`data/sheet/`)
 
-Customers (restaurants, supermarket branches) and the hub candidates come from the team workbook
-`Hack_locations_Hub_optimization_cleaned.xlsx`. The "database" is a set of CSV tables in
-`Website/data/workbook/` that holds **every** district, Kreis 1 included.
+Customers (restaurants, supermarket branches) and the hubs come from the team workbook
+`Hack_locations_Hub_optimization_cleaned.xlsx`, reduced to one compact sheet: plain CSV tables that open in
+Excel or Google Sheets. It holds **every** district, Kreis 1 included. Everything the website shows about
+customers and hubs comes from here.
+
+| Table | One row per | Columns |
+|---|---|---|
+| `customers.csv` | customer | `id`, `name`, `category` (supermarket / restaurant), `type`, `brand`, `kreis`, `address`, `lat`, `lon`, **`roll_containers_day`**, `delivery_window`, `delivery_days_week`, `deliveries_week_bundled`, `deliveries_week_separate`, `load_carrier` |
+| `hubs.csv` | hub shown on the site | position, `in_use` (`yes` = the hub the site uses by default, `alternative` = selectable), rank and score, property, access, capacity, evaluation, pros / cons / conditions, demand-weighted distance to the active districts |
+| `hub_district_access.csv` | hub and district | demand-weighted km and minutes |
+| `categories.csv` | category | delivery window used by the router (hand-maintained) |
+| `demand_peak.csv` | factor | peak weekday and month factors |
+| `districts.csv` | district | `status` = `active` or `hidden` (hand-maintained) |
+
+**Demand is one number per customer:** `roll_containers_day`, whole roll containers per delivery day.
+1 roll container = 0.5 EUP, so pallets per day go in 0.5 steps. The workbook's pallets per day were rounded
+**up** to the next whole roll container (minimum 1): that is what physically goes on the vehicle. Labelled ASSUMPTION.
 
 | Step | Command (from `Website/`) | What it does |
 |---|---|---|
-| Import | `python3 tools/import_workbook.py [workbook.xlsx]` | Workbook → CSV tables. Keeps `districts.csv` as it is. |
-| Publish to the site | `python3 tools/build_web_data.py` | CSV tables → `Website/js/data/workbook.js`, **active districts only**. |
+| Edit the sheet | open `data/sheet/*.csv` | Change a customer's roll containers, a hub's `in_use`, a district's `status`, … |
+| Publish to the site | `powershell -ExecutionPolicy Bypass -File tools/build-sheet.ps1` (also run by `build-data.ps1`) | Sheet → `js/data/workbook.js`, **active districts only**. Checks every value and refuses a hidden district leaking out. |
+| New workbook version | `python3 tools/import_workbook.py [workbook.xlsx]`, then `powershell -ExecutionPolicy Bypass -File tools/make-sheet.ps1` | Workbook → full tables in `data/workbook/` → compact sheet. **Overwrites** `customers.csv`, `hubs.csv`, `hub_district_access.csv`, `demand_peak.csv`. |
 
-`Website/data/workbook/districts.csv` has one row per district with `status` = `active` or `hidden`.
 Kreis 4 and 5 are `active`; **Kreis 1 is `hidden`**: stored, but not in any file the browser loads. To show Kreis 1
-later, set its status to `active` and run `build_web_data.py` again (no re-import). The district outline in
+later, set its status to `active` and run `build-sheet.ps1` (no re-import). The district outline in
 `js/data/geo.js` covers Kreis 4 and 5 only, so a Kreis 1 outline has to be added for the map when it goes live.
-
-Hubs: the two best-ranked eligible candidates of each type (workbook rank, as is) are shown; rank 1 is the default.
-Customer demand is per restaurant and branch (workbook estimate, labelled ASSUMPTION).
+The hub distances in `hubs.csv` are weighted over the active districts; run `make-sheet.ps1` after changing `districts.csv`.
 
 ## Files
 
@@ -62,8 +74,8 @@ Customer demand is per restaurant and branch (workbook estimate, labelled ASSUMP
 | `js/routing.js` | In-browser last mile, originally ported from the Python prototype's `lastmile.py` (stops, splitting, bundling, `schedule_shifts`, totals). The tours come from a fast heuristic (sweep per delivery window, nearest neighbour + 2-opt) on straight-line distance × `routing_detour_factor`, not from OR-Tools on the road graph. |
 | `js/content.js` | Control layout, presets, WTP matrix and pilot. The WTP and pilot numbers are team placeholders, labelled ASSUMPTION in the UI. |
 | `js/map.js`, `js/controls.js`, `js/results.js`, `js/charts.js`, `js/app.js` | The UI. |
-| `js/data/*.js` | **Generated** from the CSV files (`workbook.js` by `tools/build_web_data.py`, `regulations.js` by `tools/import_regulations.py`, `roads.js` by `tools/build-roads.ps1`, the rest by `tools/build-data.ps1`). Do not edit by hand. |
-| `data/` | Source tables for the generators. `assumptions.csv`, `vehicle_assumptions.csv`, `customer_categories.csv` (ASSUMPTION rows, each with a source), `public/` (OSM customers and district outline), `workbook/` (team workbook tables), `regulations/` (regulation database). |
+| `js/data/*.js` | **Generated** from the CSV files (`workbook.js` by `tools/build-sheet.ps1`, `regulations.js` by `tools/import_regulations.py`, `roads.js` by `tools/build-roads.ps1`, the rest by `tools/build-data.ps1`). Do not edit by hand. |
+| `data/` | Source tables for the generators. `assumptions.csv`, `vehicle_assumptions.csv`, `customer_categories.csv` (ASSUMPTION rows, each with a source), `public/` (OSM customers and district outline), `sheet/` (compact customer and hub sheet the site uses), `workbook/` (full workbook import, input of `make-sheet.ps1`), `regulations/` (regulation database). |
 | `js/data/pages.js` | Scenario pages that ship with the repo (Page 2). Stores only the differences from the base data. A browser with no saved pages starts with these; one that has its own keeps them. To update it, run `CSTExportPages()` in the browser console and paste the result into the file. |
 | `js/workbook-ui.js` | Hub-candidate and customers-and-demand panels. |
 | `tools/build-data.ps1` | Regenerates `js/data/*.js`. It applies the same rules as `params.py`: one home per name, and a source on every row. |
